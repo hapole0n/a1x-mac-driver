@@ -213,7 +213,13 @@ class Driver:
         self._pressed = -np.inf
 
     def stop(self) -> None:
-        """Soft stop: slows down on the planned line and then holds the arm where it is. The gripper stops at once."""
+        """Soft stop: slows down on the planned line and then holds the arm where it is. The gripper stops at once.
+
+        While a released arm is being woken this ends the waking: no further function code leaves, and the driver goes
+        quiet. Only after code 5 the motors are loose, then code 6 follows first.
+        """
+        if self._recovery:
+            self._leaving = True
         self._stopping = True
         self._grip_goal = self._grip
 
@@ -357,6 +363,9 @@ class Driver:
 
     def _drive(self, dt: float) -> None:
         if self._recovery:
+            if self._leaving and self._recovery.stage != "clear":
+                self._leave()
+                return
             self._wake(self._recovery, dt)
             if self._target is None:  # nothing is known about the pose yet, so there is no target to send
                 return
@@ -374,9 +383,13 @@ class Driver:
             self._send(Frame(p.FrameId.JOINT_COMMAND, p.encode_joints(self._target)))
         if self.state is State.ENABLED and self._grip_goal is not None:
             self._drive_gripper(dt, pressed)
-        if self.state is State.ENABLED and self._leaving and self._move is None:
-            self._quiet()
-            self._machine.to(State.MONITORING)
+        if self.state is State.ENABLED and self._leaving and self._move is None and self._recovery is None:
+            self._leave()
+
+    def _leave(self) -> None:
+        """The end of a session without a fault: quiet, but still listening."""
+        self._quiet()
+        self._machine.to(State.MONITORING)
 
     def _wake(self, r: Recovery, dt: float) -> None:
         """One step of waking a released arm. A target exists only after the arm has reported living angles again."""

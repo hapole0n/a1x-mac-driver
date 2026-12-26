@@ -195,6 +195,39 @@ def test_waking_gives_up_if_the_arm_does_not_answer_as_expected(wake):
         assert rig.driver.transport.read_only
 
 
+@pytest.mark.parametrize("ask", ["stop", "disable"])
+@pytest.mark.parametrize(
+    ("stage", "before", "after"),
+    [("begin", [], []), ("wake", [1], []), ("hold", [1], []), ("clear", [1, 5], [6]), ("again", [1, 5, 6], [])],
+)
+def test_stop_and_disable_end_the_waking(ask, stage, before, after):
+    """No further code leaves. Only after code 5, when the motors are loose, code 6 has to follow."""
+    with Rig(q=AIR) as rig:
+        rig.driver.connect()
+        rig.run(0.3)
+        rig.arm.release()
+        rig.run(6.0)
+        lies, ear = rig.arm.q.copy(), sent_by_driver(rig)
+        rig.driver.enable(i_understand_the_risk=True, recover=True)
+        assert rig.driver._recovery.stage == "begin"
+        assert stage == "begin" or rig.run(5.0, lambda: rig.driver._recovery.stage == stage)
+
+        def codes():
+            return [f.data[0] for f in ear() if f.id == p.FrameId.FUNCTION]
+
+        assert codes() == before
+        getattr(rig.driver, ask)()
+        assert not rig.driver.ready
+        assert rig.run(1.0, lambda: rig.driver.state is State.MONITORING)
+        assert rig.driver.transport.read_only
+        rig.run(2.0)
+        assert codes() == after
+        assert rig.driver.fault is None and rig.driver.state is State.MONITORING
+        assert np.rad2deg(np.abs(rig.arm.q - lies).max()) < 0.2
+        rig.driver.enable(i_understand_the_risk=True, recover=True)  # and a new start works
+        assert rig.run(5.0, lambda: rig.driver.ready)
+
+
 # wrong angles -------------------------------------------------------------------
 
 WRONG = np.deg2rad([-80.0, -20.0, -60.0, -60.0, -60.0, 60.0])
