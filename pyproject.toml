@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "a1x-mac-driver"
+version = "0.1.0"
+description = "Driver for the Galaxea A1X robot arm that runs on macOS without ROS, with a simulated arm behind the same CAN bus"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Oleh Kropyva", email = "mail@kropyva.com" }]
+keywords = ["galaxea", "a1x", "robot-arm", "can-fd", "macos", "kinematics"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Science/Research",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering",
+]
+dependencies = ["numpy>=1.26", "python-can>=4.5,<5"]
+
+[project.optional-dependencies]
+slcan = ["pyserial>=3.5"]
+dev = ["pytest>=8", "hypothesis>=6.100", "ruff>=0.8"]
+assets = ["pillow>=10", "matplotlib>=3.8"]
+reference = ["mujoco>=3.2"]
+
+[project.scripts]
+a1x = "a1x.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/hapole0n/a1x-mac-driver"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/a1x"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["tools/style"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "RUF", "N", "ANN2", "D1"]
+ignore = ["N802", "N803", "N806", "D105", "D107"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D1", "ANN2", "RUF005"]
+"tools/*" = ["D1", "ANN2"]

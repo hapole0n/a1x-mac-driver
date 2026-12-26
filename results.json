@@ -1,0 +1,153 @@
+{
+ "about": "all numbers come from the simulated arm, none from the real one",
+ "pick_and_place": {
+  "finished": true,
+  "seconds": 27.8,
+  "largest_lag_deg": 1.4,
+  "cube_error_mm": 0.13
+ },
+ "kinematics": {
+  "mujoco_poses": 40,
+  "largest_difference_to_mujoco_mm": 8e-07,
+  "ik_poses": 300,
+  "ik_solved": 296,
+  "ik_largest_position_error_mm": 0.099,
+  "ik_median_ms": 11.6
+ },
+ "gate": {
+  "frames": 100000,
+  "passed": 23232,
+  "passed_but_wrong": 0,
+  "median_check_us": 120
+ },
+ "pulled_cable": {
+  "runs": 60,
+  "driver_stops_after_ms_max": 55,
+  "arm_moves_on_deg_max": 1.06,
+  "frames_sent_afterwards": 0,
+  "frames_waiting_in_the_adapter_max": 10,
+  "of_them_sent_after_plugging_in": 0
+ },
+ "dead_mans_switch": {
+  "stops_after_ms": 650,
+  "way_deg": 14.0
+ },
+ "gripper_switch": {
+  "stops_after_ms": 260,
+  "way_rad": 0.26
+ },
+ "wrong_angle_frame": {
+  "runs": 60,
+  "refused": 60,
+  "arm_moves_deg_max": 0.0
+ },
+ "waking_a_fallen_arm": {
+  "runs": 12,
+  "ready": 12,
+  "old_pose_wrong_by_deg_max": 76.2,
+  "arm_moves_deg_max": 0.06,
+  "speed_deg_s_max": 0.7
+ },
+ "stuck_joint": [
+  {
+   "joint": "J1",
+   "stopped_after_ms": 135,
+   "reason": "overload",
+   "torque_then_nm": 27.0,
+   "torque_afterwards_nm": 0.0
+  },
+  {
+   "joint": "J2",
+   "stopped_after_ms": 125,
+   "reason": "overload",
+   "torque_then_nm": 50.0,
+   "torque_afterwards_nm": 1.7
+  },
+  {
+   "joint": "J3",
+   "stopped_after_ms": 150,
+   "reason": "overload",
+   "torque_then_nm": 27.0,
+   "torque_afterwards_nm": 3.3
+  },
+  {
+   "joint": "J4",
+   "stopped_after_ms": 385,
+   "reason": "stuck",
+   "torque_then_nm": 14.0,
+   "torque_afterwards_nm": 1.4
+  },
+  {
+   "joint": "J5",
+   "stopped_after_ms": 385,
+   "reason": "stuck",
+   "torque_then_nm": 14.0,
+   "torque_afterwards_nm": 0.0
+  },
+  {
+   "joint": "J6",
+   "stopped_after_ms": 300,
+   "reason": "stuck",
+   "torque_then_nm": 9.3,
+   "torque_afterwards_nm": 0.0
+  }
+ ],
+ "drifting_angle": {
+  "runs": 14,
+  "largest_way_deg": 1.8
+ },
+ "lost_frames": [
+  {
+   "lost": 0.0,
+   "runs": 12,
+   "finished": 12,
+   "final_error_deg": 0.029
+  },
+  {
+   "lost": 0.05,
+   "runs": 12,
+   "finished": 12,
+   "final_error_deg": 0.029
+  },
+  {
+   "lost": 0.1,
+   "runs": 12,
+   "finished": 12,
+   "final_error_deg": 0.029
+  },
+  {
+   "lost": 0.2,
+   "runs": 12,
+   "finished": 12,
+   "final_error_deg": 0.029
+  },
+  {
+   "lost": 0.3,
+   "runs": 12,
+   "finished": 12,
+   "final_error_deg": 0.03
+  },
+  {
+   "lost": 0.4,
+   "runs": 12,
+   "finished": 12,
+   "final_error_deg": 0.03
+  },
+  {
+   "lost": 0.5,
+   "runs": 12,
+   "finished": 9,
+   "final_error_deg": 0.03
+  },
+  {
+   "lost": 0.6,
+   "runs": 12,
+   "finished": 5,
+   "final_error_deg": 0.053
+  }
+ ],
+ "driver_step": {
+  "median_us": 423,
+  "budget_us": 5000
+ }
+}
