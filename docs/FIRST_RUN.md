@@ -28,8 +28,10 @@ a1x monitor --bus pcan:PCAN_USBBUS1
 ```
 
 - [ ] Arm on. `0x052` comes about 200 times a second, `0x054` and `0x055` once. Other identifiers: stop here and send the report.
-- [ ] No line `COMMAND FROM ANOTHER PROGRAM`. The program of the vendor must not run on any computer on this bus.
-- [ ] No note about the end of frame `0x052`. If there is one, the firmware is different from the one in the notes.
+- [ ] No line `COMMAND FROM ANOTHER PROGRAM` or `THE PROGRAM OF THE VENDOR IS RUNNING`. The program of the vendor must not run on any computer on this bus.
+- [ ] No note about the end of frame `0x052`. If there is one, the firmware is different from the one in the notes, and the
+      driver will not enable the arm.
+- [ ] No note about impossible angles.
 - [ ] J3 shows about +1.5 degrees, the others about 0.
 
 The adapter must confirm frames, so do not switch it to "listen only": with nobody else on the bus the arm would get no
@@ -53,8 +55,10 @@ a1x move J1+=0 --bus pcan:PCAN_USBBUS1 --i-understand-the-risk
 - [ ] The driver says `ready`. Until then it has sent only the pose in which the arm stands.
 - [ ] The arm did not move, no noise. It ends after 10 s or at any key except the space bar, and the
       arm stays where it is.
-- [ ] `not ready: the arm does not take commands`: end of the day. Do not use `--recover` in the first hour, the motors let go
-      for a moment.
+- [ ] `not ready: the arm does not take commands`: end of the day. Do not use `--recover` in the first hour: the motors let go
+      for a moment, and the sequence has only been tried in the simulation.
+- [ ] No `--grip` in the first hour. The place of the jaws is unknown until the first command, which can open them at full
+      speed ([PROTOCOL.md](PROTOCOL.md)). Later: only with the space bar, fingers away.
 
 ## 4. One joint, slowly, 15 minutes
 
@@ -75,7 +79,12 @@ a1x move J1+=5 --speed 0.05 --bus pcan:PCAN_USBBUS1 --i-understand-the-risk
 - [ ] The arm unfolded a little, something soft under it. `J1+=20` at 0.05 rad/s, and in the middle the second person pulls the
       CAN plug, not the power. The arm has to stop by itself and stay. This is the point about which the simulation says
       the least: the time that the real arm needs is not published.
-- [ ] Plug in again: nothing moves.
+- [ ] **End the program before you plug in again**, and nobody touches the arm or stands near it. Up to ten old targets can
+      wait in the adapter and leave when the cable is back. The driver tells the adapter to throw them away, but nobody has
+      tested whether the adapter does it. If the arm was moved in the meantime, an old target is a jump.
+- [ ] Unplug the adapter from the computer as well. It gets its power from there, so it should forget its frames. Plug it
+      in again, then the CAN plug: nothing moves.
+- [ ] `a1x scan --bus pcan:PCAN_USBBUS1` right after it shows no `0x050`. Write down if it does.
 
 ## 6. The report
 
