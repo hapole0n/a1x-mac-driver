@@ -1,8 +1,8 @@
 """The simulated arm: masses from the URDF, six position servos, a gripper, and faults that can be switched on.
 
-What the arm does with frames follows the public notes (docs/PROTOCOL.md). Stiffness, friction, delays and the time after
-which the arm notices silence are not published: the values in `SimConfig` are assumptions, chosen so that the arm moves
-in a believable way. Nothing here proves how the real arm behaves.
+What the arm does with frames follows the public notes (docs/PROTOCOL.md). Stiffness, friction, delays and the time
+after which the arm notices silence are not published: the values in `SimConfig` are assumptions, chosen so that the arm
+moves in a believable way. Nothing here proves how the real arm behaves.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ class SimArm:
         self._frozen: Frame | None = None
 
     def release(self) -> None:
-        """What function code 2 does: the motors let go and the arm repeats its last frame. The driver never sends it."""
+        """Function code 2: the motors let go and the arm repeats its last frame. The driver never sends it."""
         self.released, self.disconnected, self.engaged = True, True, False
         self._frozen = self._feedback()
 

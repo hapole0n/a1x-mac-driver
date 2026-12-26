@@ -81,7 +81,7 @@ class Throttle:
     line while it slows down.
     """
 
-    def __init__(self, ramp_time: float):
+    def __init__(self, ramp_time: float) -> None:
         self.ramp_time = ramp_time
         self._x = 0.0
 

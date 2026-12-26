@@ -26,7 +26,7 @@ class Rig:
         sim: SimConfig | None = None,
         q: np.ndarray | None = None,
         record: Callable[[float, str, Frame], None] | None = None,
-    ):
+    ) -> None:
         name = f"virtual:a1x-rig-{next(_names)}"
         self._ends = open_transport(name), open_transport(name)
         extra = {} if q is None else {"q": q}

@@ -44,7 +44,7 @@ class IkResult:
 class Kinematics:
     """Kinematics up to a point on the tool. The default tool point lies between the ends of the fingers."""
 
-    def __init__(self, model: Model | None = None, tool: tuple[float, float, float] = (FINGERTIP_M, 0.0, 0.0)):
+    def __init__(self, model: Model | None = None, tool: tuple[float, float, float] = (FINGERTIP_M, 0.0, 0.0)) -> None:
         self.model = model or a1x()
         self.tool = np.array(tool, float)
         self._origins = np.array([j.origin for j in self.model.joints])

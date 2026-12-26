@@ -1,4 +1,4 @@
-"""Weight and inertia of the arm at a pose, from the masses in the URDF. Used by the simulated arm, not by the driver."""
+"""Weight and inertia of the arm from the masses in the URDF. Only the simulated arm uses this, not the driver."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ GRAVITY = np.array([0.0, 0.0, -9.81])
 class Dynamics:
     """Gravity torques and the mass matrix. Coriolis and centrifugal terms are left out: the arm is driven slowly."""
 
-    def __init__(self, kinematics: Kinematics | None = None):
+    def __init__(self, kinematics: Kinematics | None = None) -> None:
         self.kin = kinematics or Kinematics()
         bodies = self.kin.model.bodies
         self._joint = np.array([b.joint for b in bodies])

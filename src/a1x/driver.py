@@ -46,14 +46,14 @@ class Driver:
         config: SafetyConfig | None = None,
         kinematics: Kinematics | None = None,
         record: Callable[[float, str, Frame], None] | None = None,
-    ):
+    ) -> None:
         self.transport = transport
         self.config = config or SafetyConfig()
         self.kinematics = kinematics or Kinematics()
         self.gate = Gate(self.config, self.kinematics)
         self.record = record
         self.joints = JointState()
-        self.status: tuple[int, ...] = (0,) * p.N_GROUPS
+        self.status: tuple[int, ...] | None = None  # comes once a second
         self.fault: Fault | None = None
         self.warnings: list[str] = []
         self.received = self.sent = self.unreadable = 0
@@ -115,9 +115,7 @@ class Driver:
         `recover` wakes an arm that was released. The motors let go for a moment while it does this: hold the arm.
         """
         if not i_understand_the_risk:
-            raise StateError(
-                "the arm will hold itself with full force and can move: enable(i_understand_the_risk=True)"
-            )
+            raise StateError("the arm will use its full force: enable(i_understand_the_risk=True)")
         if self.state is not State.MONITORING:
             raise StateError(f"the driver is {self.state.value}, it has to be monitoring")
         if self._now - self._other_writer < 1.0:
@@ -164,7 +162,7 @@ class Driver:
             raise StateError("the arm is not ready")
         if not 0.0 <= opening <= 1.0:
             raise ValueError("opening is between 0 and 1")
-        if self.status[6] & p.StatusBit.GRIPPER_FAULT:
+        if self.status and self.status[6] & p.StatusBit.GRIPPER_FAULT:
             raise StateError("the gripper reports an error, only switching the arm off and on clears it")
         c = self.config
         self._grip_goal = c.gripper_closed + opening * (c.gripper_open - c.gripper_closed)
@@ -240,22 +238,22 @@ class Driver:
                     self._machine.to(State.MONITORING)
             elif frame.id == p.FrameId.STATUS:
                 self.status = p.decode_status(frame.data)
-                self._read_status()
+                self._read_status(self.status)
         except p.ProtocolError as e:
             self.unreadable += 1
             self._warn(str(e))
 
-    def _read_status(self) -> None:
+    def _read_status(self, status: tuple[int, ...]) -> None:
         """Compares the status words with what they should be while setpoints are sent."""
         if self.state is not State.ENABLED or self._now - self._stream_since < STATUS_DELAY or self._recovery:
             return
-        words = self.status[:N_JOINTS]
+        words = status[:N_JOINTS]
         if not any(words):
             self._confirmed = True
         elif self._confirmed or any(w & ~p.StatusBit.COMMAND_TIMEOUT for w in words):
             bad = next(i for i, w in enumerate(words) if w)
             self._fail(Reason.STATUS, f"J{bad + 1}: {p.describe_status(words[bad])}")
-        if self.status[6] & p.StatusBit.GRIPPER_FAULT and self._grip is not None:
+        if status[6] & p.StatusBit.GRIPPER_FAULT and self._grip is not None:
             self._grip = None
             self._warn("the gripper reports an error, switch the arm off and on")
 

@@ -62,7 +62,7 @@ def fd_timing(clock: int = 80_000_000) -> can.BitTimingFd:
 class CanTransport:
     """Any bus of python-can. `read_only` is True until somebody sets it to False on purpose."""
 
-    def __init__(self, bus: can.BusABC, name: str):
+    def __init__(self, bus: can.BusABC, name: str) -> None:
         self.bus = bus
         self.name = name
         self.read_only = True

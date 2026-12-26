@@ -1,8 +1,8 @@
 """Frames of the A1X on its CAN FD bus.
 
-The vendor does not publish them. The identifiers, the order of the fields and the scales come from the public notes of the
-package `galaxeo` (docs/PROTOCOL.md there), whose authors recovered them and checked them on their arms. This module is
-written from that description. `docs/PROTOCOL.md` of this repository says for every fact where it comes from.
+The vendor does not publish them. The identifiers, the order of the fields and the scales come from the public notes of
+the package `galaxeo` (docs/PROTOCOL.md there), whose authors recovered them and checked them on their arms. This module
+is written from that description. `docs/PROTOCOL.md` of this repository says for every fact where it comes from.
 All numbers are big-endian int16.
 """
 
@@ -46,7 +46,7 @@ KP, KD = 20.0, 1.0
 
 
 class Function(IntEnum):
-    """Codes for the frame FUNCTION. Codes 2, 3 and 4 make the arm limp: it has no brakes, so they are not listed here."""
+    """Codes for the frame FUNCTION. Codes 2, 3 and 4 make the arm limp and it has no brakes: they are left out."""
 
     ENABLE = 1
     CLEAR = 5

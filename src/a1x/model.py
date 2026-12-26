@@ -1,4 +1,4 @@
-"""The A1X in numbers: joints, limits, masses. Everything is read from the URDF of the vendor (`data/a1x_model.json`)."""
+"""The A1X in numbers: joints, limits, masses, all from the URDF of the vendor (`data/a1x_model.json`)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class Joint:
 
 @dataclass(frozen=True)
 class Body:
-    """A rigid body that moves with joint `joint` (0 to 5): mass, centre of mass and inertia in the frame of its link."""
+    """A rigid body that moves with joint `joint` (0 to 5). Centre of mass and inertia in the frame of its link."""
 
     name: str
     joint: int
