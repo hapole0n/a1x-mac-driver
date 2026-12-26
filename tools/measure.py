@@ -224,6 +224,32 @@ def stuck() -> list[dict]:
     return rows
 
 
+def drift() -> dict:
+    """The angle of J2 runs away while the arm stands still and nobody holds the switch."""
+    rates = (-2.0, -0.5, 0.1, 0.3, 0.5, 1.0, 2.0)
+    moved = []
+    for speed in (0.2, 0.5):
+        for rate in rates:
+            with Rig(SafetyConfig(max_speed=speed), q=AIR) as rig:
+                rig.start()
+                rig.pressing = False
+                rig.run(0.3)
+                there, begin, right = rig.arm.q.copy(), rig.now, rig.arm._feedback
+
+                def wrong(rig=rig, rate=rate, begin=begin, right=right):
+                    q = rig.arm.q
+                    rig.arm.q = q + np.array([0.0, rate * (rig.now - begin), 0.0, 0.0, 0.0, 0.0])
+                    frame = right()
+                    rig.arm.q = q
+                    return frame
+
+                rig.arm._feedback = wrong
+                rig.on_step = lambda rig=rig, there=there: moved.append(np.abs(rig.arm.q - there).max())
+                rig.run(3.0)
+                assert rig.driver.state is State.FAULT
+    return {"runs": 2 * len(rates), "largest_way_deg": round(float(np.rad2deg(max(moved))), 1)}
+
+
 def switch() -> dict:
     """The dead man's switch is let go at full speed."""
     with Rig(FAST, q=AIR) as rig:
@@ -280,6 +306,7 @@ def main() -> None:
         ("wrong_angle_frame", wrong_frames),
         ("waking_a_fallen_arm", waking),
         ("stuck_joint", stuck),
+        ("drifting_angle", drift),
         ("lost_frames", loss),
         ("driver_step", step_time),
     ):

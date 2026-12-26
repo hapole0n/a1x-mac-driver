@@ -352,6 +352,17 @@ def test_a_drifting_angle_does_not_lead_the_arm_away(speed, drift):
         assert np.rad2deg(np.abs(rig.arm.q - there).max()) < 5.0
 
 
+def test_a_heavy_load_is_held_and_not_lowered():
+    """The arm sags under it. A target that follows the measured angle would let it down further and further."""
+    q = np.deg2rad([0.0, 60.0, -60.0, 20.0, 0.0, 0.0])
+    with Rig(SafetyConfig(max_speed=0.5), q=q) as rig:
+        rig.start()
+        rig.arm.config.payload = 4.0
+        rig.run(3.0)
+        assert rig.driver.fault.reason is Reason.OVERLOAD
+        assert np.rad2deg(abs(rig.arm.q[2] - q[2])) < 6.0  # it was 21.6 while the target followed
+
+
 def test_the_driver_goes_quiet_when_the_load_is_off(rig):
     rig.driver.move(GOAL)
     rig.run(1.0)

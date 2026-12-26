@@ -138,9 +138,8 @@ class Session:
         `cancel` is asked every 5 ms. When it is true, the driver goes quiet and this ends with an error.
         """
         self.listen()
-        self.wait(
-            lambda: self.driver.steady if recover else self.driver.alive, 0.5
-        )  # if not, the driver says why it refuses
+        # if good angles do not come, the driver says why it refuses
+        self.wait(lambda: self.driver.steady if recover else self.driver.alive, 0.5)
         with self._lock:
             self.driver.enable(i_understand_the_risk=i_understand_the_risk, recover=recover)
 
