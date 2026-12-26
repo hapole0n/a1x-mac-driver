@@ -8,10 +8,12 @@ import numpy as np
 
 from a1x.kinematics import Kinematics
 from a1x.model import N_JOINTS
-from a1x.protocol import FrameId, Function, ProtocolError, decode_command
+from a1x.protocol import RECOVERY, FrameId, Function, ProtocolError, decode_command
 
 #: The driver never plans faster than this, whatever the configuration says. The motors could do 10 rad/s and more.
 HARD_SPEED_CAP = 0.6
+#: Function codes 5 and 6 leave only while the target is this close to the arm, in rad.
+CODE_LEAD = 0.02
 #: Smallest and largest value of every field of `SafetyConfig`. A value outside would switch the check off or make it
 #: useless. The gripper may use the way between its two stops, from the notes in docs/PROTOCOL.md.
 ALLOWED = {
@@ -95,13 +97,20 @@ class Gate:
     refused: int = 0
     _last: np.ndarray | None = None
     _last_grip: float | None = None
+    #: The driver sets this after a fault: the target may be far from the arm, but every step has to bring it nearer.
+    relaxing: bool = False
+    #: Function codes that may still leave, in this order. Empty except while a released arm is woken.
+    _codes: tuple[int, ...] = ()
     _low: np.ndarray = field(default_factory=lambda: np.zeros(N_JOINTS))
     _high: np.ndarray = field(default_factory=lambda: np.zeros(N_JOINTS))
     _streaming: bool = False
     _floor: float = 0.0
 
-    def open(self, start: np.ndarray) -> None:
-        """Begins a session at the measured pose. A joint that starts outside the margin may only move back inside."""
+    def open(self, start: np.ndarray, *, recover: bool = False) -> None:
+        """Begins a session at the measured pose. A joint that starts outside the margin may only move back inside.
+
+        With `recover` the three function codes that wake a released arm may leave, once and in their order.
+        """
         model, c = self.kinematics.model, self.config
         if np.any(start < model.lower - c.start_tolerance) or np.any(start > model.upper + c.start_tolerance):
             raise GateError(
@@ -111,11 +120,20 @@ class Gate:
         self._low = np.minimum(model.lower + c.joint_margin, start - slack)
         self._high = np.maximum(model.upper - c.joint_margin, start + slack)
         self._floor = min(c.min_height, self.height(start) - 5e-3)
-        self._last, self._last_grip, self._streaming = start.copy(), None, False
+        self._last, self._last_grip, self._streaming, self.relaxing = start.copy(), None, False, False
+        self._codes = tuple(int(c) for c in RECOVERY) if recover else ()
+
+    def move_to(self, start: np.ndarray) -> None:
+        """After code 1 the arm reports living angles again: the session goes on from this pose."""
+        if self._last is None or self._codes != tuple(int(c) for c in RECOVERY[1:]):
+            raise GateError("only an arm that has just been woken may be somewhere else")
+        self.open(start)
+        self._codes = tuple(int(c) for c in RECOVERY[1:])
 
     def close(self) -> None:
         """Ends the session: from now on every frame is refused."""
-        self._last, self._last_grip, self._streaming = None, None, False
+        self._last, self._last_grip, self._streaming, self.relaxing = None, None, False, False
+        self._codes = ()
 
     def clip(self, q: np.ndarray) -> np.ndarray:
         """The nearest angles inside the limits of the session."""
@@ -148,7 +166,10 @@ class Gate:
             )
 
     def check(self, frame_id: int, data: bytes, measured: np.ndarray) -> None:
-        """Raises `GateError` if this frame must not leave the computer."""
+        """Raises `GateError` if this frame must not leave the computer.
+
+        `measured` are angles that the caller trusts now, NaN if it has none: then nothing leaves.
+        """
         try:
             self._check(frame_id, data, measured)
         except (GateError, ProtocolError) as e:
@@ -158,13 +179,25 @@ class Gate:
     def _check(self, frame_id: int, data: bytes, measured: np.ndarray) -> None:
         if self._last is None:
             raise GateError("no session is open")
+        if np.shape(measured) != (N_JOINTS,) or not np.all(np.isfinite(measured)):
+            raise GateError("there is no trusted measurement to compare with")
         if frame_id == FrameId.FUNCTION:
-            if len(data) != 1 or data[0] not in {int(f) for f in Function}:
+            if len(data) != 1 or data[0] not in {int(f) for f in RECOVERY}:
                 raise GateError(f"function frame {data.hex()} is not allowed")
-            if not self._streaming:
-                raise GateError("a function frame needs a running stream of setpoints")
+            if not self._codes or data[0] != self._codes[0]:
+                raise GateError(f"function code {data[0]} does not belong here")
+            if data[0] != Function.ENABLE:  # at 5 the motors let go, at 6 they obey: the target has to be at the arm
+                if not self._streaming:
+                    raise GateError("a function frame needs a running stream of setpoints")
+                if np.abs(self._last - measured).max() > CODE_LEAD:
+                    raise GateError("the target is not at the arm, function code refused")
+            elif self._streaming:
+                raise GateError("function code 1 comes before the first target")
+            self._codes = self._codes[1:]
             return
         if frame_id == FrameId.JOINT_COMMAND:
+            if len(self._codes) == len(RECOVERY):
+                raise GateError("no target before the arm has been woken")
             if len(data) not in (60, 64) or any(data[60:]):
                 raise GateError("a joint command has 60 bytes and zeros behind them")
             fields = decode_command(data)
@@ -179,8 +212,10 @@ class Gate:
                     f"J{int(step.argmax()) + 1} would jump by {np.rad2deg(step.max()):.2f} deg in one frame"
                 )
             lead = np.abs(q - measured)
-            away = lead > np.abs(self._last - measured) + 1e-6  # coming back to the arm is always allowed
-            if np.any(away & (lead > self.config.gate_lead)):
+            far = lead > self.config.gate_lead
+            if self.relaxing:  # only towards the arm: the noise of the angles is a few counts of the bus
+                far &= lead > np.abs(self._last - measured) + 1e-6
+            if np.any(far):
                 raise GateError(f"J{int(lead.argmax()) + 1} is {np.rad2deg(lead.max()):.1f} deg away from its target")
             self._last, self._streaming = q, True
             return

@@ -53,7 +53,7 @@ class Function(IntEnum):
     ENABLE_AGAIN = 6
 
 
-#: Wakes an arm that was released. Setpoints must be streamed all the time while this is sent.
+#: Wakes an arm that was released. From code 1 on targets at the measured pose must be streamed, code 5 needs them.
 RECOVERY = (Function.ENABLE, Function.CLEAR, Function.ENABLE_AGAIN)
 
 

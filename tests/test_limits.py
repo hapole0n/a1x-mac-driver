@@ -36,6 +36,33 @@ def test_a_jump_is_refused(gate):
         gate.check(J, p.encode_joints(START + [0.01, 0, 0, 0, 0, 0]), START)
 
 
+def test_a_target_far_from_the_arm_is_refused_even_if_it_stands_still(gate):
+    gate.check(J, p.encode_joints(START), START)
+    for joint in range(6):
+        for way in (-1, 1):
+            arm = START.copy()
+            arm[joint] += way * (SafetyConfig().gate_lead + 0.01)
+            with pytest.raises(GateError, match="away from its target"):
+                gate.check(J, p.encode_joints(START), arm)
+
+
+@pytest.mark.parametrize("frame", [(J, p.encode_joints(START)), (G, p.encode_gripper(-1.0)), (F, b"\x01")])
+@pytest.mark.parametrize("measured", [np.full(6, np.nan), np.where(np.arange(6) == 3, np.nan, START), np.empty(0)])
+def test_nothing_leaves_without_a_measurement(gate, frame, measured):
+    with pytest.raises(GateError, match="no trusted measurement"):
+        gate.check(*frame, measured)
+
+
+def test_after_a_fault_the_target_may_only_come_nearer(gate):
+    arm = START + [0.5, 0, 0, 0, 0, 0]
+    gate.relaxing = True
+    gate.check(J, p.encode_joints(START + [0.001, 0, 0, 0, 0, 0]), arm)
+    with pytest.raises(GateError, match="away from its target"):
+        gate.check(J, p.encode_joints(START), arm)
+    gate.open(START)
+    assert not gate.relaxing  # a new session begins with the strict rule
+
+
 def test_running_away_from_the_arm_is_refused_and_coming_back_is_not(gate):
     q = START.copy()
     with pytest.raises(GateError, match="away from its target"):
@@ -73,14 +100,41 @@ def test_an_arm_at_rest_outside_the_margin_may_only_go_inside():
         Gate(SafetyConfig()).open(rest + [0, 0, 0.1, 0, 0, 0])
 
 
-def test_function_frames(gate):
-    with pytest.raises(GateError, match="running stream"):
-        gate.check(F, b"\x01", START)
+def test_function_codes_only_while_an_arm_is_woken(gate):
     gate.check(J, p.encode_joints(START), START)
-    gate.check(F, b"\x01", START)
+    for code in p.RECOVERY:  # an ordinary session: at 5 the motors would let go in the middle of a move
+        with pytest.raises(GateError, match="does not belong here"):
+            gate.check(F, bytes([code]), START)
     for code in (0, 2, 3, 4):
         with pytest.raises(GateError, match="not allowed"):
             gate.check(F, bytes([code]), START)
+
+
+def test_function_codes_have_one_order():
+    fallen = START + [0, -0.5, 0.9, 0.7, 0, 0]
+    g = Gate(SafetyConfig())
+    g.open(START, recover=True)
+    with pytest.raises(GateError, match="before the arm has been woken"):
+        g.check(J, p.encode_joints(START), START)  # the pose of a released arm is old, it must not become a target
+    for code in (5, 6):
+        with pytest.raises(GateError, match="does not belong here"):
+            g.check(F, bytes([code]), START)
+    g.check(F, b"\x01", START)
+    with pytest.raises(GateError, match="does not belong here"):
+        g.check(F, b"\x01", START)
+    g.move_to(fallen)
+    with pytest.raises(GateError, match="running stream"):
+        g.check(F, b"\x05", fallen)
+    g.check(J, p.encode_joints(fallen), fallen)
+    with pytest.raises(GateError, match="not at the arm"):
+        g.check(F, b"\x05", fallen + [0, 0.03, 0, 0, 0, 0])
+    g.check(F, b"\x05", fallen)
+    with pytest.raises(GateError, match="just been woken"):
+        g.move_to(START)
+    g.check(F, b"\x06", fallen)
+    for code in p.RECOVERY:
+        with pytest.raises(GateError, match="does not belong here"):
+            g.check(F, bytes([code]), fallen)
 
 
 def test_gripper(gate):
