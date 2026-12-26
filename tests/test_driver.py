@@ -403,6 +403,62 @@ def test_gripper_opens_closes_and_holds(rig):
     assert 1.0 < rig.arm.gripper_effort < 2.5  # it presses, but not with everything it has
 
 
+def test_gripper_needs_the_switch(rig):
+    ear = sent_by_driver(rig)
+    before = rig.arm.gripper
+    rig.pressing = False
+    rig.run(0.5)
+    rig.driver.grip(0.0)
+    rig.run(1.0)
+    assert rig.arm.gripper == before and rig.driver.gripper_moving
+    assert not any(f.id == p.FrameId.GRIPPER_COMMAND for f in ear())  # the first frame alone would open it
+    rig.pressing = True
+    rig.run(0.6)
+    rig.pressing = False
+    released, there = rig.now, rig.arm.gripper
+    assert there != before
+    rig.run(rig.driver.config.deadman_timeout + 0.05)
+    stands = rig.arm.gripper
+    assert abs(stands - there) <= rig.driver.config.gripper_speed * (rig.now - released)
+    assert stands < -0.5  # it was on its way
+    rig.run(1.0)
+    assert rig.arm.gripper == pytest.approx(stands, abs=1e-3)
+    rig.pressing = True
+    rig.run(3.0)
+    assert rig.arm.gripper == pytest.approx(0.039, abs=0.01)
+
+
+@pytest.mark.parametrize("ask", ["stop", "disable"])
+def test_stop_and_disable_stop_the_gripper_with_the_switch_held(rig, ask):
+    rig.driver.grip(1.0)
+    rig.run(2.0)
+    rig.driver.grip(0.0)
+    rig.run(0.5)
+    rig.driver.move(GOAL)
+    rig.run(0.3)
+    getattr(rig.driver, ask)()
+    rig.run(0.03)
+    there = rig.arm.gripper
+    assert there < -0.5
+    rig.run(1.0)
+    assert rig.arm.gripper == pytest.approx(there, abs=2e-3)
+    assert not rig.driver.gripper_moving
+
+
+def test_a_held_object_is_not_dropped_when_the_switch_is_released(rig):
+    rig.driver.grip(1.0)
+    rig.run(3.0)
+    rig.arm.object_at = -0.8
+    rig.driver.grip(0.0)
+    rig.run(3.0)
+    assert rig.driver.gripper_holds
+    effort = rig.arm.gripper_effort
+    rig.pressing = False
+    rig.run(1.0)
+    assert rig.arm.gripper == pytest.approx(-0.8, abs=1e-3)
+    assert rig.arm.gripper_effort == pytest.approx(effort, abs=0.05)
+
+
 def test_gripper_fault_stops_only_the_gripper(rig):
     rig.driver.grip(1.0)
     rig.run(0.5)
@@ -551,6 +607,46 @@ def test_control_loop_that_stood_still(rig):
     rig.driver.step(rig.now)
     assert rig.driver.fault.reason is Reason.STALL
     assert rig.driver.sent == before
+
+
+def test_a_late_step_does_not_make_a_large_one(rig):
+    """The computer was busy for 40 ms: the target goes on from where it was and does not catch up."""
+    rig.driver.move(np.deg2rad([90.0, 40.0, -60.0, 20.0, 0.0, 0.0]))
+    rig.run(1.8)
+    c = rig.driver.config
+    for late in (0.007, 0.04, 0.09):
+        before = rig.driver.target
+        rig.now += late - 0.005
+        rig.step()
+        assert rig.driver.fault is None
+        step = np.abs(rig.driver.target - before).max()
+        assert 0.9 * c.max_speed * 0.005 < step < 1.26 * c.max_speed * 0.005
+        rig.run(0.05)
+
+
+def test_an_arm_that_stops_listening_in_the_middle_of_a_move(rig):
+    """The move is so slow that the arm is not far behind yet: only the status word can tell."""
+    rig.driver.move(GOAL, speed=0.05)
+    rig.run(1.0)
+    rig.arm.deaf = True
+    assert rig.run(1.2, lambda: rig.driver.state is State.FAULT)
+    assert rig.driver.fault.reason is Reason.STATUS
+    assert "command timeout" in str(rig.driver.fault)
+
+
+def test_a_recording_that_fails_stops_the_arm(rig):
+    def full(now, direction, frame):
+        raise OSError(28, "No space left on device")
+
+    rig.driver.move(GOAL)
+    rig.run(1.0)
+    rig.driver.record = full
+    ear, there = sent_by_driver(rig), rig.arm.q.copy()
+    rig.run(1.0)
+    assert rig.driver.fault.reason is Reason.RECORDING
+    assert "No space left" in str(rig.driver.fault)
+    assert ear() == [] and rig.driver.transport.read_only
+    assert np.rad2deg(np.abs(rig.arm.q - there).max()) < 1.5
 
 
 def test_adapter_pulled_out_of_the_computer(rig):

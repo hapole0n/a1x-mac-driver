@@ -26,6 +26,8 @@ HOLD_AFTER = {Reason.STUCK, Reason.OVERLOAD, Reason.GATE}
 STATUS_DELAY = 0.3
 #: So many frames in a row with impossible angles are a fault. One or two are ignored.
 WRONG_FRAMES = 3
+#: A late step moves the target on by so many periods at most. The gate allows no more in one frame.
+LATEST = 1.25
 #: Waking a released arm: pause between the codes, longest wait for one step, largest distance of target and arm in rad.
 RECOVERY_PAUSE, RECOVERY_LIMIT, RECOVERY_LEAD = 0.3, 2.0, float(np.deg2rad(1.0))
 
@@ -94,8 +96,8 @@ class Driver:
         self._pressed = -np.inf
         self._bad_since = {Reason.STUCK: np.inf, Reason.OVERLOAD: np.inf}
         self._relax_until: float | None = None
-        self._grip: float | None = None
-        self._grip_goal = 0.0
+        self._grip: float | None = None  # the target that is being sent, None before the first one
+        self._grip_goal: float | None = None
         self._grip_contact = 0
         self.gripper_holds = False
         self._throttle.reset()
@@ -121,6 +123,11 @@ class Driver:
     def moving(self) -> bool:
         """A move is planned and not finished. It may be paused by the dead man's switch."""
         return self._move is not None
+
+    @property
+    def gripper_moving(self) -> bool:
+        """The gripper has not reached its target. It may be paused by the dead man's switch."""
+        return self._grip_goal is not None and self._grip_goal != self._grip
 
     @property
     def steady(self) -> bool:
@@ -188,7 +195,11 @@ class Driver:
         return plan
 
     def grip(self, opening: float) -> None:
-        """Moves the gripper: 0 closed, 1 open, linear in the angle of its motor. Stops by itself at an object."""
+        """Moves the gripper: 0 closed, 1 open, linear in the angle of its motor. Stops by itself at an object.
+
+        It needs the dead man's switch like every move: without it the target stands still, and before the first press
+        nothing is sent to the gripper at all. It keeps what it holds when the switch is released.
+        """
         if not self.ready:
             raise StateError("the arm is not ready")
         if not 0.0 <= opening <= 1.0:
@@ -198,17 +209,17 @@ class Driver:
         c = self.config
         self._grip_goal = c.gripper_closed + opening * (c.gripper_open - c.gripper_closed)
         self.gripper_holds, self._grip_contact = False, 0
-        if self._grip is None:
-            self._grip = float(np.clip(self.joints.gripper, c.gripper_open, c.gripper_closed))
 
     def stop(self) -> None:
-        """Soft stop: slows down on the planned line and then holds the arm where it is."""
+        """Soft stop: slows down on the planned line and then holds the arm where it is. The gripper stops at once."""
         self._stopping = True
+        self._grip_goal = self._grip
 
     def disable(self) -> None:
         """Soft stop, then the driver goes quiet. The powered arm keeps its pose by itself."""
         if self.state is State.ENABLED:
-            self._stopping = self._leaving = True
+            self.stop()
+            self._leaving = True
 
     def reset(self) -> None:
         """Leaves a fault. The driver listens again, it does not go on with the old move."""
@@ -217,6 +228,18 @@ class Driver:
         self.fault = None
         self._quiet()
         self._machine.to(State.IDLE)
+
+    def abort(self, detail: str) -> None:
+        """Goes quiet at once, because nobody will call `step` any more."""
+        if self.state is not State.DISCONNECTED:
+            self._fail(Reason.LOOP, detail)
+
+    def recording_failed(self, error: Exception) -> None:
+        """A session that cannot be written down, for example on a full disk, is stopped. There is no second try."""
+        self.record = None
+        self._warn(f"the recording ends here: {error}")
+        if self.state not in (State.FAULT, State.DISCONNECTED):
+            self._fail(Reason.RECORDING, str(error))
 
     def close(self) -> None:
         """Goes quiet at once and closes the bus."""
@@ -242,14 +265,13 @@ class Driver:
             self._fail(Reason.STALL, f"{dt * 1000:.0f} ms between two steps")
         self._watch()
         if self.state is State.ENABLED:
-            self._drive(min(dt, 1.5 * self.gate.period))
+            self._drive(min(dt, LATEST * self.gate.period))
         elif self.state is State.FAULT and self._relax_until is not None:
-            self._relax(min(dt, 1.5 * self.gate.period))
+            self._relax(min(dt, LATEST * self.gate.period))
 
     def _read(self, frame: Frame) -> None:
         self.received += 1
-        if self.record:
-            self.record(self._now, "R", frame)
+        self._write("R", frame)
         if frame.id in p.HOST_IDS:
             self._other_writer = self._now
             if self.state is State.ENABLED:
@@ -300,7 +322,7 @@ class Driver:
             bad = next(i for i, w in enumerate(words) if w)
             self._fail(Reason.STATUS, f"J{bad + 1}: {p.describe_status(words[bad])}")
         if status[6] & p.StatusBit.GRIPPER_FAULT and self._grip is not None:
-            self._grip = None
+            self._grip = self._grip_goal = None
             self._warn("the gripper reports an error, switch the arm off and on")
 
     def _watch(self) -> None:
@@ -337,8 +359,8 @@ class Driver:
             if self._target is None:  # nothing is known about the pose yet, so there is no target to send
                 return
         assert self._target is not None
+        pressed = self._now - self._pressed <= self.config.deadman_timeout
         if self._move is not None:
-            pressed = self._now - self._pressed <= self.config.deadman_timeout
             self._move_time += self._throttle.advance(dt, pressed and not self._stopping)
             self._target = self._move.at(self._move_time)
             if self._move_time >= self._move.duration or (self._stopping and self._throttle.rate == 0.0):
@@ -348,8 +370,8 @@ class Driver:
             self._stopping = False
         if self.state is State.ENABLED:
             self._send(Frame(p.FrameId.JOINT_COMMAND, p.encode_joints(self._target)))
-        if self.state is State.ENABLED and self._grip is not None:
-            self._drive_gripper(dt)
+        if self.state is State.ENABLED and self._grip_goal is not None:
+            self._drive_gripper(dt, pressed)
         if self.state is State.ENABLED and self._leaving and self._move is None:
             self._quiet()
             self._machine.to(State.MONITORING)
@@ -393,16 +415,21 @@ class Driver:
         self._stream_since = self._changed = self._now
         return True
 
-    def _drive_gripper(self, dt: float) -> None:
-        assert self._grip is not None
+    def _drive_gripper(self, dt: float, pressed: bool) -> None:
+        assert self._grip_goal is not None
         c = self.config
+        if self._grip is None:
+            if not pressed:
+                return
+            # before its first command the gripper reports an angle beyond "open": then it opens first
+            self._grip = float(np.clip(self.joints.gripper, c.gripper_open, c.gripper_closed))
         closing = self._grip_goal > self._grip
         touching = closing and self.joints.gripper_effort > c.gripper_grip_effort
         self._grip_contact = self._grip_contact + 1 if touching else 0
         if self._grip_contact >= 5 and not self.gripper_holds:
             self.gripper_holds = True  # something is between the jaws: keep this target, do not press harder
             self._grip_goal = self._grip
-        reach = c.gripper_speed * dt
+        reach = c.gripper_speed * dt if pressed else 0.0
         self._grip += float(np.clip(self._grip_goal - self._grip, -reach, reach))
         self._send(Frame(p.FrameId.GRIPPER_COMMAND, p.encode_gripper(self._grip)))
 
@@ -433,8 +460,14 @@ class Driver:
             self._fail(Reason.BUS, str(e))
             return
         self.sent += 1
+        self._write("T", frame)
+
+    def _write(self, direction: str, frame: Frame) -> None:
         if self.record:
-            self.record(self._now, "T", frame)
+            try:
+                self.record(self._now, direction, frame)
+            except (OSError, ValueError) as e:
+                self.recording_failed(e)
 
     def _fail(self, reason: Reason, detail: str) -> None:
         if self.state is State.FAULT:  # the attempt to relax failed as well
@@ -444,7 +477,7 @@ class Driver:
         relax = reason in HOLD_AFTER and self.state is State.ENABLED and self._target is not None
         relax = relax and self._recovery is None
         self._machine.to(State.FAULT)
-        self._move, self._grip, self._recovery = None, None, None
+        self._move = self._grip = self._grip_goal = self._recovery = None
         if relax:
             self.gate.relaxing = True
             self._target = self.gate.last if self.gate.last is not None else self._target

@@ -31,6 +31,8 @@ class Reason(Enum):
     GATE = "a frame was refused by the gate"
     BUS = "error of the bus"
     STALL = "the control loop stood still"
+    LOOP = "the control loop has ended"
+    RECORDING = "the recording cannot be written"
 
 
 ALLOWED = {
