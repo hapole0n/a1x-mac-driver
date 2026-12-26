@@ -16,8 +16,9 @@ wysyła. Tak było w 60 próbach na 60.
 
 ![Przenoszenie kostki w symulacji: ramię bierze ją po jednej stronie i odstawia po drugiej](docs/assets/pick_and_place.gif)
 
-Na filmie sterownik pracuje z symulowanym ramieniem i stamtąd pochodzą też wszystkie liczby na tej stronie. Bryły narysowałem sam,
-położenie osi i masy pod nimi są takie, jak podaje producent.
+Na filmie sterownik pracuje z symulowanym ramieniem i stamtąd pochodzą też wszystkie liczby na tej stronie. Ramię jest
+narysowane z prostych brył, a położenie osi i masy są takie, jak podaje producent. Filmy w mp4 leżą w
+[wydaniu](https://github.com/hapole0n/a1x-mac-driver/releases/tag/v0.1.0).
 
 ## Wyniki
 
@@ -71,7 +72,7 @@ i sprawdza:
 Wystarczy jedno "nie", żeby ramka nie wyszła, a sterownik się zatrzymał. Trzech kodów, po których silniki puszczają, nie da się
 w ogóle zapisać, bo ramię nie ma hamulców i by spadło.
 
-Ramię w spoczynku nie spełnia punktu 1: jego łokieć pokazuje 1,5 stopnia poza ograniczeniem. Oś, która zaczyna poza zakresem,
+Ramię w spoczynku nie spełnia punktu 1: J3 pokazuje 1,5 stopnia poza swoim ograniczeniem. Oś, która zaczyna poza zakresem,
 może zostać na miejscu albo wrócić do środka, ale nie może wyjść dalej.
 
 ### Skąd wiadomo, jak wyglądają ramki
@@ -142,7 +143,7 @@ docs/             źródła protokołu, plan pierwszego uruchomienia
 ## Ograniczenia
 
 - Ten kod nie poruszył jeszcze prawdziwym ramieniem. Adapterów dla macOS też z nim nie próbowałem.
-- Symulowane ramię ma masy prawdziwego, ale sztywność, tarcie, opóźnienia i reakcję na ciszę założyłem sam. Trzeba zmierzyć, jak
+- Symulowane ramię ma masy prawdziwego, ale sztywność, tarcie, opóźnienia i reakcję na ciszę założyłem. Trzeba zmierzyć, jak
   daleko prawdziwe ramię pojedzie po wyciągnięciu kabla.
 - Protokół znam z pomiarów innych osób. Inna wersja oprogramowania ramienia może się różnić. Sterownik ostrzega, gdy koniec ramki
   z kątami wygląda inaczej niż znany.

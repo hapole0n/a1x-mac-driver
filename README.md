@@ -16,8 +16,9 @@ runs.
 
 ![Pick and place in the simulation: the arm takes a cube on one side and puts it down on the other](docs/assets/pick_and_place.gif)
 
-In the film the driver runs against the simulated arm, all numbers on this page come from there as well. The boxes and tubes are my
-drawing, the joints and masses under them are those of the vendor.
+In the film the driver runs against the simulated arm, all numbers on this page come from there as well. The arm is drawn
+from simple boxes and tubes, its joints and masses are those of the vendor. The films as mp4 are in the
+[release](https://github.com/hapole0n/a1x-mac-driver/releases/tag/v0.1.0).
 
 ## Results
 
@@ -71,7 +72,7 @@ last check does not trust the rest of my code. It gets the finished bytes, decod
 One "no" and the frame does not leave, the driver stops. The three function codes that make the arm limp cannot even be
 written with the codec, because the arm has no brakes and would fall.
 
-An arm at rest does not fit rule 1: its elbow reads 1.5 degrees outside the limit. A joint that starts outside may stay where
+An arm at rest does not fit rule 1: J3 reads 1.5 degrees outside its limit. A joint that starts outside may stay where
 it is or move back inside, but not further out.
 
 ### Where the protocol comes from
