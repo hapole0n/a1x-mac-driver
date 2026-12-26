@@ -1,3 +1,5 @@
+from dataclasses import fields
+
 import numpy as np
 import pytest
 
@@ -144,8 +146,22 @@ def test_random_targets_that_pass_keep_every_limit():
         {"joint_margin": -0.1},
         {"ramp_time": 0.0},
         {"stuck_time": 0.5},
+        {"gate_lead": 100.0},
+        {"min_height": -5.0},
+        {"max_effort": 1e9},
+        {"feedback_timeout": 1e9},
+        {"gripper_open": 0.0, "gripper_closed": -0.5},
+        {"max_lead": 0.15, "stuck_time": 0.2},
     ],
 )
 def test_configuration_is_checked(bad):
     with pytest.raises(ValueError):
         SafetyConfig(**bad)
+
+
+@pytest.mark.parametrize("name", [f.name for f in fields(SafetyConfig)])
+def test_no_field_can_be_switched_off(name):
+    """Every field has a largest value, also one that is added later."""
+    for value in (np.nan, np.inf, -np.inf, 1e6, -1e6):
+        with pytest.raises(ValueError, match=name):
+            SafetyConfig(**{name: value})

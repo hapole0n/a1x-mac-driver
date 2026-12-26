@@ -12,6 +12,32 @@ from a1x.protocol import FrameId, Function, ProtocolError, decode_command
 
 #: The driver never plans faster than this, whatever the configuration says. The motors could do 10 rad/s and more.
 HARD_SPEED_CAP = 0.6
+#: Smallest and largest value of every field of `SafetyConfig`. A value outside would switch the check off or make it
+#: useless. The gripper may use the way between its two stops, from the notes in docs/PROTOCOL.md.
+ALLOWED = {
+    "max_speed": (1e-3, HARD_SPEED_CAP),
+    "max_acceleration": (1e-2, 3.0),
+    "max_jerk": (1e-2, 30.0),
+    "joint_margin": (float(np.deg2rad(1.0)), 0.5),
+    "start_tolerance": (0.0, 0.08),
+    "max_lead": (0.01, 0.15),
+    "stuck_time": (0.01, 0.3),
+    "gate_lead": (0.02, 0.25),
+    "max_effort": (1.0, 25.0),
+    "overload_time": (0.0, 0.5),
+    "feedback_timeout": (0.01, 0.1),
+    "frozen_time": (0.05, 2.0),
+    "stall_timeout": (0.01, 0.2),
+    "deadman_timeout": (0.02, 0.5),
+    "ramp_time": (0.05, 1.0),
+    "status_timeout": (1.2, 5.0),
+    "settle_speed": (1e-3, 0.1),
+    "min_height": (0.01, 0.5),
+    "gripper_open": (-1.99, 0.0),
+    "gripper_closed": (-1.9, 0.05),
+    "gripper_speed": (1e-2, 2.0),
+    "gripper_grip_effort": (0.1, 3.0),
+}
 
 
 @dataclass(frozen=True)
@@ -33,7 +59,6 @@ class SafetyConfig:
     stall_timeout: float = 0.1
     deadman_timeout: float = 0.25
     ramp_time: float = 0.4  # soft start and soft stop
-    hold_before_move: float = 0.5
     status_timeout: float = 2.5
     settle_speed: float = 0.05
     min_height: float = 0.03  # of every joint after the shoulder and of the fingertips above the table
@@ -43,16 +68,14 @@ class SafetyConfig:
     gripper_grip_effort: float = 1.2
 
     def __post_init__(self) -> None:
-        """Refuses a configuration that is faster than the hard cap or makes no sense."""
-        if not 0.0 < self.max_speed <= HARD_SPEED_CAP:
-            raise ValueError(f"max_speed must be above 0 and at most {HARD_SPEED_CAP} rad/s")
-        for name in ("max_acceleration", "max_jerk", "max_lead", "feedback_timeout", "deadman_timeout", "ramp_time"):
-            if not getattr(self, name) > 0.0:
-                raise ValueError(f"{name} must be above 0")
+        """Refuses every value outside `ALLOWED`, and combinations that make no sense."""
+        for name, (low, high) in ALLOWED.items():
+            if not low <= getattr(self, name) <= high:  # NaN fails as well
+                raise ValueError(f"{name} must be between {low:.4g} and {high:.4g}, got {getattr(self, name)}")
         if self.max_lead + HARD_SPEED_CAP * self.stuck_time > self.gate_lead:
             raise ValueError("the gate would refuse frames before a stuck joint is recognised")
-        if self.joint_margin < 0.0:
-            raise ValueError("joint_margin must not be negative")
+        if self.gripper_open >= self.gripper_closed:
+            raise ValueError("gripper_open must be below gripper_closed")
 
 
 class GateError(RuntimeError):
