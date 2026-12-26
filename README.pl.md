@@ -30,6 +30,7 @@ narysowane z prostych brył, a położenie osi i masy są takie, jak podaje prod
 | Budzenie ramienia, które po zwolnieniu spadło, 12 prób | podawało położenie odległe nawet o 76,2 stopnia, a przy budzeniu rusza się najwyżej o 0,06 stopnia, z prędkością do 0,7 stopnia/s |
 | Spacja puszczona podczas zamykania chwytaka | szczęki stoją po 260 ms |
 | Zablokowana oś, kolejno każda z sześciu | wykryta po 125 do 385 ms, potem sterownik zdejmuje obciążenie |
+| Kąt J2 odpływa, choć ramię stoi, 14 prób | sterownik się zatrzymuje, ramię przesuwa się najwyżej o 1,8 stopnia |
 | Zgubione 40 % wszystkich ramek w obu kierunkach | ukończone 12 z 12 ruchów, przy 50 % 9 z 12 |
 | 100 000 losowych celów podanych ostatniej kontroli przed magistralą | przeszło 23 232, żaden poza ograniczeniami |
 | Przeniesienie kostki, 28 s | ramię nigdy nie jest dalej niż 1,4 stopnia od celu |
@@ -53,7 +54,8 @@ na macOS. Dlatego przy prawdziwym ramieniu trzeba zakończyć program i odsuną�
 ![Cel i ramię przy trzech powodach zatrzymania: puszczona spacja, wyciągnięty kabel, zablokowana oś](docs/assets/stops.png)
 
 Na wykresie widać, po co jest kilka sposobów zatrzymania. Po puszczeniu spacji ramię zwalnia na zaplanowanej drodze. Zablokowanej
-osi nie wolno pchać, więc sterownik cofa cel do miejsca, w którym oś naprawdę jest. Trzeci przebieg to wiersz J1 z pomiarów
+osi nie wolno pchać, więc sterownik cofa cel do miejsca, w którym oś naprawdę jest. Przerywa to, kiedy ramię jedzie za celem, bo wtedy kąt jest błędny albo
+na ramieniu wisi coś ciężkiego. Trzeci przebieg to wiersz J1 z pomiarów
 zablokowanych osi w `results.json`.
 
 ![Zgubione ramki: do 40 procent wszystkie ruchy się kończą, powyżej sterownik część z nich zatrzymuje](docs/assets/lost_frames.png)
@@ -66,9 +68,13 @@ Nasłuch nie wymaga żadnej zgody i nic nie wysyła. Żeby ramię się ruszyło,
 z `i_understand_the_risk=True`, ramię potwierdziło w ramce stanu, że przyjmuje cele, a przycisk czuwania jest wciśnięty. Chwytak też
 potrzebuje tego przycisku: po puszczeniu szczęki stają w miejscu i dalej trzymają to, co trzymały.
 
+W `a1x move` przyciskiem czuwania jest spacja. Liczy się dopiero naciśnięcie po napisie "hold the space bar to move", a przed ruchem
+chwytaka trzeba ją nacisnąć jeszcze raz, więc zacięty klawisz niczego nie uruchomi. Każdy inny klawisz kończy program. Po Ctrl+C,
+Ctrl+Z, zamknięciu okna i `kill` ramię najpierw zwalnia, a potem program się kończy.
+
 Jedna błędna ramka z kątami także nie może ruszyć ramieniem. Sterownik pomija ramkę, która wychodzi poza ograniczenia osi albo jest
 dalej od poprzedniej, niż ramię mogło przejechać, a po trzech takich z rzędu się zatrzymuje. Zanim włączy ramię, musi dostać dziesięć
-zgodnych ramek. Zwolnione ramię wciąż podaje położenie, z którego spadło, więc `--recover` najpierw czeka na aktualne kąty
+zgodnych ramek, które nie są swoimi kopiami, bo zwolnione ramię powtarza ostatnią. Jest w niej położenie, z którego spadło, więc `--recover` najpierw czeka na aktualne kąty
 i ustawia je jako cel, a dopiero potem silniki zaczynają znowu słuchać rozkazów.
 
 ### Kontrola ramek, jedna część dokładniej
@@ -111,6 +117,10 @@ od producenta, z notatek czy ode mnie.
 | Jedna błędna ramka z kątami stawała się położeniem, do którego sterownik prowadził ramię po własnym zatrzymaniu: od 11 do 29 stopni przy puszczonej spacji | recenzja, jedna fałszywa ramka w czasie ruchu | ramka jest porównywana z poprzednią, a sterownik podąża za bieżącymi kątami zamiast za jedną próbką |
 | Chwytak ruszał się bez przycisku czuwania, także po `stop()` | recenzja | potrzebuje przycisku, a `stop()` go zatrzymuje |
 | `move` czekało bez końca, kiedy wątek w tle się zakończył, na przykład przy pełnym dysku | recenzja | kończy się błędem, a nieudany zapis zatrzymuje ramię z podaniem powodu |
+| Spacja puszczona przed ruchem i tak poruszyła ramieniem, o 6,5 stopnia: terminal przechował klawisze, kiedy sterownik czekał na ramię | druga recenzja, klawisze w pseudoterminalu | klawisze, które czekały, nigdy się nie liczą, a przed zapowiedzią ruchu spacja musi być puszczona |
+| Po puszczeniu spacji `q` nie działało nawet przez 60 s | druga recenzja | każdy inny klawisz kończy program, także w czasie włączania ramienia |
+| `stop()` nie przerywało budzenia zwolnionego ramienia i kody, po których silniki puszczają, dalej wychodziły | druga recenzja | nie wychodzi już żaden kod, tylko po kodzie 5 idzie jeszcze ten, po którym silniki znowu trzymają |
+| Kiedy kąt odpływał, sterownik się zatrzymywał, a potem prowadził za nim ramię nawet o 28,7 stopnia | druga recenzja | przerywa, kiedy ramię jedzie za celem |
 | Podgląd pokazywał "ok" przy każdej osi, zanim przyszła pierwsza ramka stanu | odczyt ekranu `a1x monitor` | pokazuje "not reported yet" |
 
 ## Uruchomienie
@@ -119,7 +129,7 @@ od producenta, z notatek czy ode mnie.
 git clone https://github.com/hapole0n/a1x-mac-driver && cd a1x-mac-driver
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                       # 224 testy, około dwóch minut
+pytest                       # 279 testów, około dwóch minut
 a1x sim                      # przenosi kostkę i wypisuje, co się dzieje
 a1x sim --pull-cable 6       # to samo, po 6 s znika kabel
 a1x monitor                  # kąty symulowanego ramienia
@@ -157,7 +167,7 @@ Nagrania są w formacie candump. `python tools/films.py` i `python tools/charts.
 ```
 src/a1x/          protokół, kinematyka, trajektoria, kontrola ramek (limits), sterownik, magistrala, sesja, zapis, raport, cli
 src/a1x/sim/      symulowane ramię, wspólny zegar, przenoszenie kostki
-tests/            224 testy, wartości odniesienia z MuJoCo w tests/data
+tests/            279 testów, wartości odniesienia z MuJoCo w tests/data
 tools/            import URDF, pomiary, filmy, wykresy
 docs/             źródła protokołu, plan pierwszego uruchomienia
 ```
@@ -171,12 +181,17 @@ docs/             źródła protokołu, plan pierwszego uruchomienia
   na to sposobu, sterownik tylko ostrzega.
 - Budzenie zwolnionego ramienia było sprawdzane tylko w symulacji. Silniki na chwilę wtedy puszczają.
 - Do pierwszego rozkazu dla chwytaka nie wiadomo, gdzie są szczęki. Ten rozkaz może je otworzyć z pełną prędkością.
-- Błędnych kątów, które wyglądają na możliwe i różnią się o kilka stopni, nie da się odróżnić od prawdziwych.
+- Błędnych kątów, które wyglądają na możliwe i różnią się o kilka stopni, nie da się odróżnić od prawdziwych. Jeśli kąt odpływa dalej,
+  sterownik się zatrzymuje, ale przy zdejmowaniu obciążenia ramię może się jeszcze przesunąć o około 2 stopnie.
+- Jeśli ramię zostało zwolnione mniej niż 20 ms przed `enable`, sterownik zauważa to dopiero później, po ramce stanu albo po
+  powtarzających się ramkach.
 - Protokół znam z cudzych notatek. Inna wersja oprogramowania ramienia może się różnić. Jeśli koniec ramki z kątami jest inny niż
   znany, sterownik pokazuje kąty, ale nie włącza ramienia.
 - Ramię nie wie, co stoi wokół niego. Sterownik sprawdza wysokość nad stołem, nie sprawdza zderzeń z przedmiotami ani z samym sobą.
 - Terminal nie pokazuje, kiedy klawisz został puszczony. Spacja liczy się jako wciśnięta jeszcze do 0,2 s po ostatnim powtórzeniu
-  i 0,6 s po pojedynczym naciśnięciu.
+  i 0,6 s po pojedynczym naciśnięciu. Przedmiot, który spadnie na spację w czasie ruchu, wygląda tak samo jak palec.
+- Po `kill -9` albo po awarii komputera cele kończą się bez łagodnego zatrzymania. Ramię musi wtedy samo zauważyć ciszę, tak jak po
+  wyciągnięciu kabla.
 - To tylko program. Nie zastępuje wyłącznika w przewodzie zasilania.
 
 ## O projekcie

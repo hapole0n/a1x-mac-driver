@@ -12,13 +12,13 @@
   "ik_poses": 300,
   "ik_solved": 296,
   "ik_largest_position_error_mm": 0.099,
-  "ik_median_ms": 16.1
+  "ik_median_ms": 11.6
  },
  "gate": {
   "frames": 100000,
   "passed": 23232,
   "passed_but_wrong": 0,
-  "median_check_us": 158
+  "median_check_us": 120
  },
  "pulled_cable": {
   "runs": 60,
@@ -92,6 +92,10 @@
    "torque_afterwards_nm": 0.0
   }
  ],
+ "drifting_angle": {
+  "runs": 14,
+  "largest_way_deg": 1.8
+ },
  "lost_frames": [
   {
    "lost": 0.0,
@@ -143,7 +147,7 @@
   }
  ],
  "driver_step": {
-  "median_us": 299,
+  "median_us": 423,
   "budget_us": 5000
  }
 }

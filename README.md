@@ -30,6 +30,7 @@ from simple boxes and tubes, its joints and masses are those of the vendor. The 
 | Waking an arm that was released and fell, 12 runs | it had reported a pose up to 76.2 deg away, while it is woken it moves by at most 0.06 deg at up to 0.7 deg/s |
 | Space bar released while the gripper closes | the jaws stand after 260 ms |
 | One joint stuck, each of the six in turn | noticed after 125 to 385 ms, then the load is taken off |
+| The angle of J2 drifts away while the arm stands still, 14 runs | the driver stops, the arm moves by at most 1.8 deg |
 | 40 % of all frames lost in both directions | 12 of 12 moves finished, with 50 % 9 of 12 |
 | 100,000 random targets given to the last check before the bus | 23,232 passed, none of them outside the limits |
 | Pick and place, 28 s | the arm is never more than 1.4 deg behind its target |
@@ -53,7 +54,8 @@ real adapter does it on macOS is not tested. So with a real arm: end the program
 ![Target and arm for three reasons to stop: space bar released, cable pulled, joint stuck](docs/assets/stops.png)
 
 The picture shows why there are several ways to stop. Letting go of the space bar slows the arm down on its planned line. A
-stuck joint must not be pushed, so the driver leads the target back to where the joint really is. The third run is the row J1 of the
+stuck joint must not be pushed, so the driver leads the target back to where the joint really is.
+When the joint follows instead, the angle is wrong or something heavy hangs on the arm, and the driver goes quiet. The third run is the row J1 of the
 stuck joints in `results.json`.
 
 ![Lost frames: up to 40 percent all moves finish, above that the driver stops some of them](docs/assets/lost_frames.png)
@@ -67,9 +69,14 @@ the arm with `i_understand_the_risk=True`, the arm has confirmed in its status f
 switch is held down. The gripper needs the switch as well: when it is released, the jaws stop where they are and keep what they
 hold.
 
+`a1x move` uses the space bar as this switch. Only a press after the line "hold the space bar to move" counts, for the gripper once
+more, so a bar that hangs starts nothing. Any other key ends. Ctrl+C, Ctrl+Z, a closed window and `kill` slow the arm down before the
+program ends.
+
 One wrong frame of angles must not move the arm either. The driver ignores a frame that is outside the joint limits or further from
-the last one than the arm can have moved, and stops after three in a row. To enable the arm it wants ten frames that agree.
-A released arm goes on reporting the pose from which it fell, so `--recover` first waits for living angles and makes that pose the
+the last one than the arm can have moved, and stops after three in a row. To enable the arm it wants ten frames that agree and
+are not copies of each other, because a released arm repeats its last one.
+That one is the pose from which the arm fell, so `--recover` first waits for living angles and makes that pose the
 target before the motors obey again.
 
 ### The gate, one part in depth
@@ -111,6 +118,10 @@ from me.
 | One wrong angle frame became the pose to which the driver led the arm after its own stop: 11 to 29 deg with the switch released | review, one false frame in a move | frames are compared with the last one, and the driver follows the present angles, not one sample |
 | The gripper moved without the dead man's switch, also after `stop()` | review | it needs the switch, and `stop()` stops it |
 | `move` waited for ever when the thread behind it had ended, for example on a full disk | review | it ends with an error, a recording that fails is a stop with a reason |
+| A space bar that was let go before the move still moved the arm, by 6.5 deg: the terminal had kept the keys while the driver was waiting for the arm | second review, keys on a pseudo terminal | keys that have waited never count, and the bar has to be up before the move is announced |
+| After the space bar was released, `q` was ignored for up to 60 s | second review | any other key ends, also while the arm is being enabled |
+| `stop()` while a released arm was being woken did not stop it, the codes that loosen the motors still left | second review | no further code leaves, only after code 5 the code that fastens the motors again |
+| When an angle drifted, the driver stopped and then led the arm up to 28.7 deg away after it | second review | it gives up when the arm follows the target |
 | The monitor said "ok" for every joint before the first status frame had come | reading the screen of `a1x monitor` | it says "not reported yet" |
 
 ## Run it
@@ -119,7 +130,7 @@ from me.
 git clone https://github.com/hapole0n/a1x-mac-driver && cd a1x-mac-driver
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                       # 224 tests, about two minutes
+pytest                       # 279 tests, about two minutes
 a1x sim                      # pick and place, prints what happens
 a1x sim --pull-cable 6       # the same, the cable goes after 6 s
 a1x monitor                  # angles of the simulated arm
@@ -158,7 +169,7 @@ Recordings are in the format of candump. `python tools/films.py` and `python too
 ```
 src/a1x/          protocol, kinematics, trajectory, limits (gate), driver, transport, session, log, report, cli
 src/a1x/sim/      simulated arm, common clock, pick and place
-tests/            224 tests, reference values from MuJoCo in tests/data
+tests/            279 tests, reference values from MuJoCo in tests/data
 tools/            import of the URDF, measurements, films, charts
 docs/             sources of the protocol, plan for the first run
 ```
@@ -172,13 +183,17 @@ docs/             sources of the protocol, plan for the first run
   socketcan there is no way to do it, the driver only warns.
 - Waking a released arm has been tried in the simulation only. The motors let go for a moment while it happens.
 - The place of the jaws is unknown until the first gripper command, which can open them at full speed.
-- Wrong angles that look possible, a few degrees away, cannot be told from right ones.
+- Wrong angles that look possible, a few degrees away, cannot be told from right ones. If an angle drifts further, the driver stops, and
+  taking the load off can still move the arm by about 2 degrees.
+- An arm that was released less than 20 ms before `enable` is noticed only afterwards, by its status or its repeated frames.
 - The protocol comes from the notes of others. Another firmware may differ. If the end of the angle frame is not the known one,
   the driver shows the angles but does not enable the arm.
 - The arm does not know what stands around it. The driver checks the height above the table, not collisions with objects or
   with itself.
 - A terminal does not show when a key is released. The space bar counts as held for up to 0.2 s after its last repeat, and
-  0.6 s after a single tap.
+  0.6 s after a single tap. Something that lies on the bar after the move has begun looks like a finger.
+- `kill -9` or a computer that crashes ends the targets without a soft stop. The arm then has to notice the silence by itself, as with
+  a pulled cable.
 - This is software. It does not replace the switch in the power line.
 
 ## About
