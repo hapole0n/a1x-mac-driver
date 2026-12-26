@@ -2,9 +2,9 @@
  "about": "all numbers come from the simulated arm, none from the real one",
  "pick_and_place": {
   "finished": true,
-  "seconds": 28.2,
+  "seconds": 27.8,
   "largest_lag_deg": 1.4,
-  "cube_error_mm": 0.11
+  "cube_error_mm": 0.13
  },
  "kinematics": {
   "mujoco_poses": 40,
@@ -12,13 +12,13 @@
   "ik_poses": 300,
   "ik_solved": 296,
   "ik_largest_position_error_mm": 0.099,
-  "ik_median_ms": 3.4
+  "ik_median_ms": 3.1
  },
  "gate": {
   "frames": 100000,
   "passed": 23232,
   "passed_but_wrong": 0,
-  "median_check_us": 111
+  "median_check_us": 107
  },
  "pulled_cable": {
   "runs": 60,
@@ -125,7 +125,7 @@
   }
  ],
  "driver_step": {
-  "median_us": 207,
+  "median_us": 217,
   "budget_us": 5000
  }
 }
