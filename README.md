@@ -128,6 +128,7 @@ from me.
 
 ```bash
 git clone https://github.com/hapole0n/a1x-mac-driver && cd a1x-mac-driver
+python3 --version            # 3.11 or newer is needed, the python3 that comes with macOS may be older
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest                       # 279 tests, about two minutes
@@ -150,7 +151,8 @@ with Session("sim") as arm:
     arm.grip(1.0, hold=lambda: True)  # 1 open, 0 closed, the same switch
 ```
 
-**The real arm.** Read [`docs/FIRST_RUN.md`](docs/FIRST_RUN.md) first. It is a plan for the first hour, from the multimeter
+**The real arm.** This program is not a safety device. As long as the arm has power, one person keeps a hand on the power switch
+and does nothing else. Read [`docs/FIRST_RUN.md`](docs/FIRST_RUN.md) first. It is a plan for the first hour, from the multimeter
 to one joint at 3 deg/s with a second person at the power switch. You need an adapter for CAN FD that is compatible with
 PCAN-USB FD, and the PCBUSB library of the MacCAN project. candleLight adapters do not work, their Python package has only
 classic CAN.

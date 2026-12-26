@@ -127,6 +127,7 @@ od producenta, z notatek czy ode mnie.
 
 ```bash
 git clone https://github.com/hapole0n/a1x-mac-driver && cd a1x-mac-driver
+python3 --version            # potrzebny jest 3.11 lub nowszy, python3 z systemu macOS bywa starszy
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest                       # 279 testów, około dwóch minut
@@ -149,7 +150,8 @@ with Session("sim") as arm:
     arm.grip(1.0, hold=lambda: True)  # 1 otwarty, 0 zamknięty, ten sam przycisk
 ```
 
-**Prawdziwe ramię.** Najpierw przeczytaj [`docs/FIRST_RUN.md`](docs/FIRST_RUN.md) (po angielsku). To plan pierwszej godziny, od multimetru
+**Prawdziwe ramię.** Ten program nie jest urządzeniem bezpieczeństwa. Dopóki ramię ma zasilanie, jedna osoba trzyma rękę na
+wyłączniku i nie robi nic innego. Najpierw przeczytaj [`docs/FIRST_RUN.md`](docs/FIRST_RUN.md) (po angielsku). To plan pierwszej godziny, od multimetru
 do jednej osi z prędkością 3 stopni/s, z drugą osobą przy wyłączniku zasilania. Potrzebny jest adapter CAN FD zgodny z PCAN-USB FD
 i biblioteka PCBUSB projektu MacCAN. Adaptery candleLight nie działają, bo ich pakiet w Pythonie zna tylko klasyczny CAN.
 

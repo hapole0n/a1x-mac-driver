@@ -1,5 +1,8 @@
 # The first hour with the real arm
 
+**This program is not a safety device. As long as the arm has power, one person keeps a hand on the power switch and does
+nothing else.**
+
 This driver has not moved a real arm yet. This is the plan for the first time. Two people: one at the keyboard, one with a
 hand on the power switch. Go on only when a step gave what is written here. When in doubt, stop, write it down and send the
 report.
@@ -115,8 +118,11 @@ a1x move J1+=5 --speed 0.05 --bus pcan:PCAN_USBBUS1 --i-understand-the-risk
 
 ## 5. The cable, 5 minutes
 
-- [ ] The arm as it stands after step 4, something soft under it. `J1+=20` at 0.05 rad/s: the elbow swings 10 cm to the right. In
-      the middle the second person pulls the CAN plug **at the adapter**, away from the arm, not the power. The program ends with
+- [ ] Before the move put the adapter next to the keyboard, so that its CAN plug can be reached from there. If it cannot, a third
+      person pulls the plug. Without a third person leave step 5 out.
+- [ ] The arm as it stands after step 4, something soft under it. `J1+=20` at 0.05 rad/s: the elbow swings 10 cm to the right. The
+      person at the keyboard holds the space bar with one hand and in the middle of the move pulls the CAN plug **at the adapter**
+      with the other. **The second person does nothing but keep a hand on the power switch.** The program ends with
       `no angles from the arm`, and the arm has to stop by itself and stay. This is the point about which the simulation says the
       least: the time that the real arm needs is not published. If it goes on moving, use the power switch.
 - [ ] **End the program before you plug in again**, and nobody touches the arm or stands near it. Up to ten old targets can
@@ -125,6 +131,7 @@ a1x move J1+=5 --speed 0.05 --bus pcan:PCAN_USBBUS1 --i-understand-the-risk
 - [ ] Unplug the adapter from the computer as well. It gets its power from there, so it should forget its frames. Plug it
       in again, then the CAN plug: nothing moves.
 - [ ] `a1x scan --bus pcan:PCAN_USBBUS1` right after it shows no `0x050`. Write down if it does.
+- [ ] If the driver does not enable the arm any more after this, go to the end of step 6.
 
 ## 6. Back, and the power off, 5 minutes
 
@@ -134,6 +141,10 @@ Do not switch the power off while the arm is in the air.
       it keeps 3 degrees away from the limits. The elbow then stands about 2 cm above its support.
 - [ ] The soft thing lies under the elbow and **under the gripper**, high enough to touch it: without power J4 lets the gripper drop.
 - [ ] Program ended, hands and faces away, power off. The arm sinks onto the support. Fold it when it is limp.
+
+**If the driver does not enable the arm any more:** no `--recover`, no second attempt after the same message. The arm holds its
+pose, so there is time. End the program. Push the soft support under the elbow and the gripper with something long, not with the
+hand. Everybody goes 80 cm away, then power off. The arm falls about 5 cm. Then write the report.
 
 ## 7. The report
 
@@ -152,5 +163,5 @@ on after the cable was pulled, every noise and smell.
 - a joint moves that was not named, or in the wrong direction,
 - it moves although nobody holds the space bar,
 - the arm shakes or hums, a motor is too hot to touch,
-- the driver stops for a reason that you do not understand,
+- the driver stops for a reason that you do not understand, or does not enable the arm any more (end of step 6),
 - somebody comes closer than 80 cm.
