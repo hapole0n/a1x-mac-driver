@@ -84,6 +84,32 @@ def test_the_gripper_needs_a_press_of_its_own(monkeypatch, capsys):
     assert after == pytest.approx(before, abs=0.1)  # the noise is a few hundredths
 
 
+def test_a_bar_that_hangs_for_ever_ends_without_a_move(monkeypatch, capsys):
+    class Bar:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def held(self):
+            return True
+
+        def free(self):
+            return False
+
+        def ended(self):
+            return False
+
+    monkeypatch.setattr("a1x.keys.SpaceBar", Bar)
+    monkeypatch.setattr("a1x.cli.PATIENCE", 0.5)
+    assert main(["move", "J1=20", "--speed", "0.5"]) == 1
+    text = capsys.readouterr().out
+    assert "let go of the space bar first" in text and "hold the space bar to move" not in text
+    angles = [float(line.split()[1]) for line in text.splitlines() if line.startswith(" J1 ")]
+    assert angles[-1] == pytest.approx(angles[0], abs=0.1)
+
+
 def test_the_gripper_closes(capsys):
     assert main(["move", "J1=2", "--speed", "0.5", "--grip", "0", "--auto"]) == 0
     last = [line for line in capsys.readouterr().out.splitlines() if line.startswith(" grip")][-1]

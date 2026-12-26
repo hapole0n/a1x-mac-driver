@@ -31,6 +31,8 @@ from a1x.transport import HELP, TransportError, open_transport
 if TYPE_CHECKING:
     from a1x.keys import SpaceBar
 
+PATIENCE = 60.0  # s in which `a1x move` waits for the space bar, then it ends
+
 RISK = """This moves a real arm. It has no brakes, it falls when the power goes, and this driver has so far been tested
 only on the simulated arm. Read docs/FIRST_RUN.md, keep a hand on the power switch and add --i-understand-the-risk."""
 NAMES = {
@@ -170,7 +172,7 @@ def perform(args: argparse.Namespace, s: Session, bar: SpaceBar | None) -> bool:
             return True
         if not s.wait(lambda: over() or bar.free(), 1.0):
             print("let go of the space bar first")
-            s.wait(lambda: over() or bar.free(), 60.0)
+            s.wait(lambda: over() or bar.free(), PATIENCE)
         if over() or not bar.free():
             return False
         print(f"{what}: hold the space bar to move, let go to stop, any other key ends")
@@ -185,7 +187,7 @@ def perform(args: argparse.Namespace, s: Session, bar: SpaceBar | None) -> bool:
             except GateError as e:
                 print(f"refused: {e}")
                 return False
-            if bar is None or not s.wait(lambda: over() or bar.held(), 60.0) or over():
+            if bar is None or not s.wait(lambda: over() or bar.held(), PATIENCE) or over():
                 return False
 
     if np.allclose(goal, now):  # J1+=0: only hold the pose, to see whether the arm takes setpoints
