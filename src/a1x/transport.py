@@ -6,9 +6,6 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import can
-import can.interfaces.pcan
-import can.interfaces.slcan
-import can.interfaces.virtual
 
 NOMINAL_BITRATE = 1_000_000
 DATA_BITRATE = 5_000_000
@@ -105,16 +102,17 @@ class CanTransport:
         pcan: `CAN_Reset`, which clears both queues of the channel according to the header of the vendor. slcan: the
         channel is closed and opened again. Neither has been tried on macOS.
         """
+        kind = self.name.partition(":")[0]
         try:
-            if isinstance(self.bus, can.interfaces.pcan.PcanBus):
+            if kind == "pcan":
                 if not self.bus.reset():
                     raise TransportError(f"{self.name}: the adapter did not clear its queues")
                 return True
-            if isinstance(self.bus, can.interfaces.slcan.slcanBus):
+            if kind == "slcan":
                 self.bus.close()
                 self.bus.open()
                 return True
-            return isinstance(self.bus, can.interfaces.virtual.VirtualBus)  # has no queue for sending
+            return kind == "virtual"  # has no queue for sending
         except (can.CanError, OSError) as e:
             raise TransportError(f"{self.name}: {e}") from e
 

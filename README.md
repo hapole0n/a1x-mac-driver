@@ -119,7 +119,7 @@ from me.
 git clone https://github.com/hapole0n/a1x-mac-driver && cd a1x-mac-driver
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                       # 223 tests, about two minutes
+pytest                       # 224 tests, about two minutes
 a1x sim                      # pick and place, prints what happens
 a1x sim --pull-cable 6       # the same, the cable goes after 6 s
 a1x monitor                  # angles of the simulated arm
@@ -158,7 +158,7 @@ Recordings are in the format of candump. `python tools/films.py` and `python too
 ```
 src/a1x/          protocol, kinematics, trajectory, limits (gate), driver, transport, session, log, report, cli
 src/a1x/sim/      simulated arm, common clock, pick and place
-tests/            223 tests, reference values from MuJoCo in tests/data
+tests/            224 tests, reference values from MuJoCo in tests/data
 tools/            import of the URDF, measurements, films, charts
 docs/             sources of the protocol, plan for the first run
 ```

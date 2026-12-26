@@ -119,7 +119,7 @@ od producenta, z notatek czy ode mnie.
 git clone https://github.com/hapole0n/a1x-mac-driver && cd a1x-mac-driver
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                       # 223 testy, około dwóch minut
+pytest                       # 224 testy, około dwóch minut
 a1x sim                      # przenosi kostkę i wypisuje, co się dzieje
 a1x sim --pull-cable 6       # to samo, po 6 s znika kabel
 a1x monitor                  # kąty symulowanego ramienia
@@ -157,7 +157,7 @@ Nagrania są w formacie candump. `python tools/films.py` i `python tools/charts.
 ```
 src/a1x/          protokół, kinematyka, trajektoria, kontrola ramek (limits), sterownik, magistrala, sesja, zapis, raport, cli
 src/a1x/sim/      symulowane ramię, wspólny zegar, przenoszenie kostki
-tests/            223 testy, wartości odniesienia z MuJoCo w tests/data
+tests/            224 testy, wartości odniesienia z MuJoCo w tests/data
 tools/            import URDF, pomiary, filmy, wykresy
 docs/             źródła protokołu, plan pierwszego uruchomienia
 ```

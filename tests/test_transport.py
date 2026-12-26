@@ -1,4 +1,8 @@
-import can
+import subprocess
+import sys
+
+import can.interfaces.pcan
+import can.interfaces.slcan
 import pytest
 
 from a1x.transport import CanTransport, Frame, ReadOnlyError, TransportError, fd_timing, open_transport, pad
@@ -71,6 +75,12 @@ def test_discard_uses_the_way_of_each_adapter():
     calls.clear()
     assert CanTransport(Slcan(), "slcan:x").discard() and calls == ["C", "O"]
     assert not CanTransport(object(), "socketcan:can0").discard()  # python-can has nothing for it
+
+
+def test_no_backend_is_loaded_before_it_is_needed():
+    """python-can prints a warning when the slcan backend is loaded without pyserial."""
+    code = "import sys, a1x.cli; print([m for m in sys.modules if m.startswith('can.interfaces.')])"
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "[]"
 
 
 def test_gs_usb_is_refused_with_the_reason():
