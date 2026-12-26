@@ -115,6 +115,7 @@ class Session:
     def enable(self, *, i_understand_the_risk: bool = False, recover: bool = False) -> None:
         """`Driver.enable`, then waits until the arm confirms that it takes setpoints."""
         self.listen()
+        self.wait(lambda: self.driver.steady, 0.5)  # if not, the driver says why it refuses
         with self._lock:
             self.driver.enable(i_understand_the_risk=i_understand_the_risk, recover=recover)
         self.wait(lambda: self.driver.ready or self.driver.state is State.FAULT, 6.0)

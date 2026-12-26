@@ -21,6 +21,8 @@ class Reason(Enum):
 
     FEEDBACK_LOST = "no angles from the arm"
     FEEDBACK_FROZEN = "the arm repeats the same frame"
+    FEEDBACK_WRONG = "angles that cannot be true"
+    RECOVERY = "the arm could not be woken"
     STUCK = "a joint does not follow"
     OVERLOAD = "too much effort on a joint"
     STATUS = "the arm reports an error"

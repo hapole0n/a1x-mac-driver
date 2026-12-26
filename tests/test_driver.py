@@ -132,8 +132,168 @@ def test_a_released_arm_needs_recover():
         frames = ear()
         codes = [(i, f.data[0]) for i, f in enumerate(frames) if f.id == p.FrameId.FUNCTION]
         assert [c for _, c in codes] == [1, 5, 6]
-        assert codes[0][0] > 10  # setpoints were already running
+        assert codes[0][0] == 0  # no target before the first living angles
+        assert codes[1][0] > 10  # targets were already running when the motors let go
         assert rig.go(rig.driver.target + np.deg2rad([5, 10, -10, 0, 0, 0]))
+
+
+def test_waking_an_arm_that_has_fallen_does_not_throw_it():
+    with Rig(q=AIR) as rig:
+        rig.driver.connect()
+        rig.run(0.3)
+        rig.arm.release()
+        rig.run(6.0)
+        lies = rig.arm.q.copy()
+        old = np.rad2deg(np.abs(rig.driver.joints.position - lies).max())
+        assert old > 50  # it reports the pose from which it fell
+        ear, moved, speed = sent_by_driver(rig), [], []
+        rig.on_step = lambda: (moved.append(np.abs(rig.arm.q - lies).max()), speed.append(np.abs(rig.arm.v).max()))
+        rig.driver.enable(i_understand_the_risk=True, recover=True)
+        assert rig.run(5.0, lambda: rig.driver.ready)
+        assert np.rad2deg(max(moved)) < 2.0
+        assert np.rad2deg(max(speed)) < 20.0
+        targets = np.array([p.decode_command(f.data)[:, 0] for f in ear() if f.id == p.FrameId.JOINT_COMMAND])
+        assert np.rad2deg(np.abs(targets - lies).max()) < 2.0
+
+
+@pytest.mark.parametrize("wake", ["dead", "elsewhere"])
+def test_waking_gives_up_if_the_arm_does_not_answer_as_expected(wake):
+    with Rig(q=AIR) as rig:
+        rig.driver.connect()
+        rig.run(0.3)
+        rig.arm.release()
+        rig.run(3.0)
+        rig.driver.enable(i_understand_the_risk=True, recover=True)
+        ear = sent_by_driver(rig)
+        if wake == "dead":  # the old angles go on after code 1
+            frozen = rig.arm._frozen
+            rig.on_step = lambda: setattr(rig.arm, "_frozen", frozen)
+        else:  # something pushes the arm away from its target
+            assert rig.run(2.0, lambda: rig.driver.target is not None)
+            rig.on_step = lambda: rig.arm.q.__setitem__(3, rig.arm.q[3] - 0.0015)
+        assert rig.run(5.0, lambda: rig.driver.fault is not None)
+        assert rig.driver.fault.reason is Reason.RECOVERY
+        codes = [f.data[0] for f in ear() if f.id == p.FrameId.FUNCTION]
+        assert codes == [1]  # the motors were not told to let go
+        assert rig.driver.transport.read_only
+
+
+# wrong angles -------------------------------------------------------------------
+
+WRONG = np.deg2rad([-80.0, -20.0, -60.0, -60.0, -60.0, 60.0])
+
+
+def wrong_frame(q, footer=True):
+    data = p.encode_feedback(np.append(q, -1.0), np.zeros(7), np.zeros(7))
+    return Frame(p.FrameId.FEEDBACK, data if footer else data[:42] + bytes(6))
+
+
+def instead_of_the_real_one(rig, *frames):
+    """In each step the driver reads one of these frames and not the one of the arm."""
+    other = open_transport(rig.driver.transport.name)
+    other.read_only = False
+    for frame in frames:
+        rig.arm.loss = 1.0
+        other.send(frame)
+        rig.step()
+    rig.arm.loss = 0.0
+
+
+@pytest.mark.parametrize("footer", [True, False])
+@pytest.mark.parametrize("speed", [0.2, 0.5])
+@pytest.mark.parametrize("wrong", [AIR + WRONG, AIR + np.deg2rad([4.0, 0, 0, 0, 0, 0]), np.full(6, 6.0)])
+def test_one_wrong_frame_never_moves_the_arm(footer, speed, wrong):
+    with Rig(SafetyConfig(max_speed=speed), q=AIR) as rig:
+        rig.start()
+        rig.driver.move(GOAL)
+        rig.run(1.5)
+        rig.pressing = False
+        rig.run(1.0)
+        there, target = rig.arm.q.copy(), rig.driver.target
+        instead_of_the_real_one(rig, wrong_frame(wrong, footer))
+        rig.run(1.5)
+        assert rig.driver.fault is None
+        assert np.array_equal(rig.driver.target, target)
+        assert np.rad2deg(np.abs(rig.arm.q - there).max()) < 0.1
+        assert rig.driver.tracker.refused == 1
+
+
+def test_right_angles_with_another_end_are_not_believed_while_targets_are_sent(rig):
+    instead_of_the_real_one(rig, wrong_frame(rig.arm.q, footer=False))
+    assert rig.driver.tracker.refused == 1
+
+
+def test_several_wrong_frames_stop_the_driver_and_it_does_not_follow_them(rig):
+    ear = sent_by_driver(rig)
+    rig.driver.move(GOAL)
+    rig.run(1.0)
+    there, _ = rig.arm.q.copy(), ear()
+    instead_of_the_real_one(rig, *[wrong_frame(AIR + WRONG)] * 5)
+    assert rig.driver.fault.reason is Reason.FEEDBACK_WRONG
+    assert rig.driver.transport.read_only
+    assert sum(f.id == p.FrameId.JOINT_COMMAND for f in ear()) <= 2
+    rig.run(1.5)
+    assert ear() == []
+    assert np.rad2deg(np.abs(rig.arm.q - there).max()) < 1.5
+
+
+def test_wrong_frames_while_the_load_is_taken_off(rig):
+    rig.driver.move(GOAL)
+    rig.run(1.0)
+    rig.arm.stuck = {5}
+    assert rig.run(5.0, lambda: rig.driver.state is State.FAULT)
+    there = rig.arm.q.copy()
+    instead_of_the_real_one(rig, wrong_frame(AIR + WRONG))
+    rig.run(1.5)
+    assert np.rad2deg(np.abs(rig.arm.q - there).max()) < 5.0
+    assert np.abs(rig.arm.torque[5]) < 1.0
+
+
+def test_taking_the_load_off_follows_the_arm_and_not_one_old_sample(rig):
+    rig.driver.move(GOAL)
+    rig.run(1.0)
+    rig.arm.stuck = {0}
+    assert rig.run(5.0, lambda: rig.driver.state is State.FAULT)
+    for _ in range(100):  # somebody pushes the stuck joint slowly by 5 deg
+        rig.arm.q[0] -= np.deg2rad(0.05)
+        rig.step()
+    assert rig.driver.target is not None
+    assert np.rad2deg(abs(rig.driver.target[0] - rig.arm.q[0])) < 1.0
+
+
+def test_enable_directly_after_a_wrong_frame_is_refused():
+    with Rig(q=AIR) as rig:
+        rig.driver.connect()
+        rig.run(0.5)
+        instead_of_the_real_one(rig, wrong_frame(AIR + np.deg2rad([60.0, 20.0, -20.0, 0, 0, 0])))
+        with pytest.raises(StateError, match="do not agree"):
+            rig.driver.enable(i_understand_the_risk=True)
+        rig.run(0.02)
+        with pytest.raises(StateError, match="do not agree"):  # four good ones are not enough
+            rig.driver.enable(i_understand_the_risk=True)
+        rig.run(0.05)
+        rig.driver.enable(i_understand_the_risk=True)
+        rig.run(2.0)
+        assert np.rad2deg(np.abs(rig.arm.q - AIR).max()) < 0.2
+
+
+def test_the_first_pose_needs_two_frames_and_another_firmware_is_not_enabled():
+    a, b = open_transport("virtual:first-pose"), open_transport("virtual:first-pose")
+    a.read_only = False
+    driver = Driver(b)
+    driver.connect()
+    for i, (q, state) in enumerate([(AIR + WRONG, State.IDLE), (AIR, State.IDLE), (AIR, State.MONITORING)]):
+        a.send(wrong_frame(q, footer=False))
+        driver.step(0.005 * i)
+        assert driver.state is state
+    for i in range(3, 30):
+        a.send(wrong_frame(AIR + 0.0003 * (i % 2), footer=False))
+        driver.step(0.005 * i)
+    assert np.allclose(driver.joints.position, AIR, atol=1e-3)
+    with pytest.raises(StateError, match="unknown end"):
+        driver.enable(i_understand_the_risk=True)
+    a.close()
+    driver.close()
 
 
 # moving -----------------------------------------------------------------------

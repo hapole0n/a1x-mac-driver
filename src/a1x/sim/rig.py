@@ -57,7 +57,7 @@ class Rig:
     def start(self) -> None:
         """Connects, enables, waits until the arm confirms."""
         self.driver.connect()
-        if not self.run(1.0, lambda: self.driver.state is State.MONITORING):
+        if not self.run(1.0, lambda: self.driver.state is State.MONITORING and self.driver.steady):
             raise RuntimeError("the arm does not answer")
         self.driver.enable(i_understand_the_risk=True)
         if not self.run(3.0, lambda: self.driver.ready):

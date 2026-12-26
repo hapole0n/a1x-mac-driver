@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from a1x import protocol as p
+from a1x.feedback import Tracker
 from a1x.kinematics import Kinematics
 from a1x.limits import Gate, GateError, SafetyConfig
 from a1x.model import N_JOINTS
@@ -23,6 +24,10 @@ from a1x.transport import Frame, Transport, TransportError
 HOLD_AFTER = {Reason.STUCK, Reason.OVERLOAD, Reason.GATE}
 #: A status word that was sent shortly after the first setpoint may still be the old one.
 STATUS_DELAY = 0.3
+#: So many frames in a row with impossible angles are a fault. One or two are ignored.
+WRONG_FRAMES = 3
+#: Waking a released arm: pause between the codes, longest wait for one step, largest distance of target and arm in rad.
+RECOVERY_PAUSE, RECOVERY_LIMIT, RECOVERY_LEAD = 0.3, 2.0, float(np.deg2rad(1.0))
 
 
 @dataclass
@@ -35,6 +40,18 @@ class JointState:
     gripper: float = np.nan
     gripper_effort: float = 0.0
     time: float = -np.inf
+
+
+@dataclass
+class Recovery:
+    """Where the driver is while it wakes a released arm.
+
+    begin: nothing is sent. wake: code 1 is out, wait for living angles. hold: targets at the measured pose. clear:
+    code 5 is out, the motors let go for a moment. again: code 6 is out, the arm takes targets.
+    """
+
+    stage: str
+    since: float
 
 
 class Driver:
@@ -53,6 +70,7 @@ class Driver:
         self.gate = Gate(self.config, self.kinematics)
         self.record = record
         self.joints = JointState()
+        self.tracker = Tracker(self.kinematics.model)
         self.status: tuple[int, ...] | None = None  # comes once a second
         self.fault: Fault | None = None
         self.warnings: list[str] = []
@@ -72,11 +90,10 @@ class Driver:
         self._move_time = 0.0
         self._stopping = self._leaving = self._confirmed = False
         self._stream_since = np.inf
-        self._recovery: list[tuple[float, p.Function | None]] = []
+        self._recovery: Recovery | None = None
         self._pressed = -np.inf
         self._bad_since = {Reason.STUCK: np.inf, Reason.OVERLOAD: np.inf}
-        self._hold: np.ndarray | None = None
-        self._hold_until = -np.inf
+        self._relax_until: float | None = None
         self._grip: float | None = None
         self._grip_goal = 0.0
         self._grip_contact = 0
@@ -105,6 +122,11 @@ class Driver:
         """A move is planned and not finished. It may be paused by the dead man's switch."""
         return self._move is not None
 
+    @property
+    def steady(self) -> bool:
+        """The last angles agree with each other, the arm can be enabled."""
+        return self.tracker.steady(self._now)
+
     def connect(self) -> None:
         """Starts to listen."""
         self._machine.to(State.IDLE)
@@ -113,6 +135,7 @@ class Driver:
         """Begins to send setpoints, first only the pose in which the arm stands.
 
         `recover` wakes an arm that was released. The motors let go for a moment while it does this: hold the arm.
+        Its angles are old until code 1 has woken it, so no target leaves before new ones have come.
         """
         if not i_understand_the_risk:
             raise StateError("the arm will use its full force: enable(i_understand_the_risk=True)")
@@ -124,14 +147,17 @@ class Driver:
             raise StateError("the arm is moving")
         if self._now - self._changed > self.config.frozen_time and not recover:
             raise StateError("the arm repeats the same frame, it was released: enable(recover=True)")
+        if not self.steady:
+            raise StateError("the last angles do not agree or their frames have an unknown end: wait and look at them")
         self._forget_motion()
-        self.gate.open(self.joints.position)
+        self.gate.open(self.joints.position, recover=recover)
         self.transport.read_only = False
         self._machine.to(State.ENABLED)
-        self._target = self.joints.position.copy()
-        self._stream_since = self._now
         if recover:
-            self._recovery = [(self._now + 0.3 * (i + 1), code) for i, code in enumerate((*p.RECOVERY, None))]
+            self._recovery = Recovery("begin", self._now)
+        else:
+            self._target = self.joints.position.copy()
+            self._stream_since = self._now
 
     def press(self) -> None:
         """The dead man's switch. Has to be called again and again, moves run only while it is fresh."""
@@ -212,7 +238,7 @@ class Driver:
         self._watch()
         if self.state is State.ENABLED:
             self._drive(min(dt, 1.5 * self.gate.period))
-        elif self.state is State.FAULT and self._hold is not None:
+        elif self.state is State.FAULT and self._relax_until is not None:
             self._relax(min(dt, 1.5 * self.gate.period))
 
     def _read(self, frame: Frame) -> None:
@@ -229,6 +255,8 @@ class Driver:
                 fb = p.decode_feedback(frame.data)
                 if not fb.footer_ok:
                     self._warn("the end of frame 0x052 is not the known one, the firmware may be different")
+                if not self._believe(fb, frame.data):
+                    return
                 if frame.data != self._last_data:
                     self._last_data, self._changed = frame.data, self._now
                 self.joints = JointState(
@@ -242,6 +270,19 @@ class Driver:
         except p.ProtocolError as e:
             self.unreadable += 1
             self._warn(str(e))
+
+    def _believe(self, fb: p.Feedback, data: bytes) -> bool:
+        """Refuses angles that cannot be true. Several in a row stop the driver, and then it does not follow them."""
+        sending = self.state is State.ENABLED or self._relax_until is not None
+        waking = self._recovery is not None and self._recovery.stage in ("begin", "wake")
+        streaming = sending and self._recovery is None
+        if self.tracker.accept(fb, data, self._now, commanded=streaming, jump=waking or not sending):
+            return True
+        if self.tracker.in_a_row:
+            self._warn("frames with impossible angles were ignored")
+        if sending and not waking and self.tracker.in_a_row >= WRONG_FRAMES:
+            self._fail(Reason.FEEDBACK_WRONG, f"{self.tracker.in_a_row} frames in a row")
+        return False
 
     def _read_status(self, status: tuple[int, ...]) -> None:
         """Compares the status words with what they should be while setpoints are sent."""
@@ -286,23 +327,12 @@ class Driver:
         return self._now - self._bad_since[reason] >= limit
 
     def _drive(self, dt: float) -> None:
-        assert self._target is not None
         if self._recovery:
-            self._target = self._toward(self.gate.clip(self.joints.position), dt)
-            when, code = self._recovery[0]
-            if self._now >= when and code is None:  # the arm may have sunk a little: begin again at the pose it has now
-                self._recovery.clear()
-                try:
-                    self.gate.open(self.joints.position)
-                except GateError as e:
-                    self._fail(Reason.GATE, str(e))
-                    return
-                self._target = self.joints.position.copy()
-                self._stream_since = self._changed = self._now
-            elif self._now >= when and code is not None:
-                self._recovery.pop(0)
-                self._send(Frame(p.FrameId.FUNCTION, p.encode_function(code), fd=False))
-        elif self._move is not None:
+            self._wake(self._recovery, dt)
+            if self._target is None:  # nothing is known about the pose yet, so there is no target to send
+                return
+        assert self._target is not None
+        if self._move is not None:
             pressed = self._now - self._pressed <= self.config.deadman_timeout
             self._move_time += self._throttle.advance(dt, pressed and not self._stopping)
             self._target = self._move.at(self._move_time)
@@ -318,6 +348,45 @@ class Driver:
         if self.state is State.ENABLED and self._leaving and self._move is None:
             self._quiet()
             self._machine.to(State.MONITORING)
+
+    def _wake(self, r: Recovery, dt: float) -> None:
+        """One step of waking a released arm. A target exists only after the arm has reported living angles again."""
+        waited, q = self._now - r.since, self.joints.position
+        if self._target is not None:
+            self._target = self._toward(self.gate.clip(q), dt)
+        if waited > RECOVERY_LIMIT:
+            what = {"wake": "no living angles after code 1"}.get(r.stage, "the arm does not stand at its target")
+            self._fail(Reason.RECOVERY, what)
+            return
+        if waited < RECOVERY_PAUSE:
+            return
+        still = bool(np.all(np.abs(self.joints.velocity) <= self.config.settle_speed))
+        if r.stage == "begin":
+            self.tracker.forget()  # the old angles say nothing about the place where the arm is now
+            self._send(Frame(p.FrameId.FUNCTION, p.encode_function(p.Function.ENABLE), fd=False))
+            r.stage, r.since = "wake", self._now
+        elif r.stage == "wake":
+            if still and self.tracker.steady(self._now, alive=True) and self._start_at(q, waking=True):
+                r.stage, r.since = "hold", self._now
+        elif still and self._target is not None and np.abs(self._target - q).max() <= RECOVERY_LEAD:
+            if r.stage == "again":  # the arm may have sunk a little: the session begins at the pose it has now
+                self._recovery = None
+                self._start_at(q, waking=False)
+                return
+            code, r.stage = (p.Function.CLEAR, "clear") if r.stage == "hold" else (p.Function.ENABLE_AGAIN, "again")
+            r.since = self._now
+            self._send(Frame(p.FrameId.FUNCTION, p.encode_function(code), fd=False))
+
+    def _start_at(self, q: np.ndarray, *, waking: bool) -> bool:
+        """The measured pose becomes the target."""
+        try:
+            self.gate.move_to(q) if waking else self.gate.open(q)
+        except GateError as e:
+            self._fail(Reason.RECOVERY, str(e))
+            return False
+        self._target = q.copy()
+        self._stream_since = self._changed = self._now
+        return True
 
     def _drive_gripper(self, dt: float) -> None:
         assert self._grip is not None
@@ -338,17 +407,19 @@ class Driver:
         return self._target + np.clip(goal - self._target, -reach, reach)
 
     def _relax(self, dt: float) -> None:
-        """After a fault with a working bus: takes the load off by leading the target to where the arm really is."""
-        assert self._hold is not None
-        self._target = self._toward(self._hold, dt)
-        self._send(Frame(p.FrameId.JOINT_COMMAND, p.encode_joints(self._target)))
-        if self._now >= self._hold_until or self._now - self.joints.time > self.config.feedback_timeout:
+        """After a fault with a working bus: takes the load off by leading the target to where the arm is now."""
+        assert self._relax_until is not None
+        if self._now >= self._relax_until or self._now - self.joints.time > self.config.feedback_timeout:
             self._quiet()
+            return
+        self._target = self._toward(self.joints.position, dt)
+        self._send(Frame(p.FrameId.JOINT_COMMAND, p.encode_joints(self._target)))
 
     def _send(self, frame: Frame) -> None:
         """The only place that sends. Every frame goes through the gate."""
         try:
-            self.gate.check(frame.id, frame.data, self.joints.position)
+            fresh = self._now - self.joints.time <= self.config.feedback_timeout
+            self.gate.check(frame.id, frame.data, self.joints.position if fresh else np.full(N_JOINTS, np.nan))
             self.transport.send(frame)
         except GateError as e:
             self._fail(Reason.GATE, str(e))
@@ -366,11 +437,13 @@ class Driver:
             return
         self.fault = Fault(reason, detail, self._now)
         relax = reason in HOLD_AFTER and self.state is State.ENABLED and self._target is not None
+        relax = relax and self._recovery is None
         self._machine.to(State.FAULT)
-        self._move, self._grip, self._recovery = None, None, []
+        self._move, self._grip, self._recovery = None, None, None
         if relax:
+            self.gate.relaxing = True
             self._target = self.gate.last if self.gate.last is not None else self._target
-            self._hold, self._hold_until = self.joints.position.copy(), self._now + 1.0
+            self._relax_until = self._now + 1.0
         else:
             self._quiet()
 
