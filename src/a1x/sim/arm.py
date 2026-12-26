@@ -141,6 +141,7 @@ class SimArm:
         push = own.copy() if on else np.zeros(N_JOINTS)
         locked = np.zeros(N_JOINTS)
         locked[list(self.stuck)] = 1e9
+        self.v[list(self.stuck)] = 0.0
         for _ in range(3):  # joints at their torque limit get a constant torque and the step is solved again
             left = mass + np.diag(np.array(c.armature) + locked + h * (d + rub) + h * h * k)
             right = h * (k * (self.reference - self.q - h * self.v) - d * self.v + push - hold - rub * self.v)

@@ -72,11 +72,14 @@ def pick_and_place(
         def go(goal: np.ndarray) -> bool:
             return rig.go(goal)
 
-        def grip(opening: float) -> None:
+        def grip(opening: float) -> bool:
+            if not rig.driver.ready:
+                return False
             rig.driver.grip(opening)
             end = rig.driver.config.gripper_closed * (1 - opening) + rig.driver.config.gripper_open * opening
             rig.run(4.0, lambda: rig.driver.gripper_holds or abs(rig.driver.joints.gripper - end) < 0.02)
             rig.run(0.2)
+            return rig.driver.state is State.ENABLED
 
         rig.on_step = watch
         rig.start()
@@ -95,14 +98,12 @@ def pick_and_place(
             poses[name] = seed = answer.q
 
         def steps() -> bool:
-            if not go(READY):
-                return False
-            grip(1.0)
-            if not (go(poses["over"]) and go(poses["at"])):
+            if not (go(READY) and grip(1.0) and go(poses["over"]) and go(poses["at"])):
                 return False
             say("the gripper closes")
             rig.arm.object_at = CUBE_ANGLE
-            grip(0.0)
+            if not grip(0.0):
+                return False
             pose = kin.fk(rig.arm.q)
             held.append(pose[:3, :3].T @ (demo.cube - pose[:3, 3]))
             say("the cube is held" if rig.driver.gripper_holds else "nothing between the jaws")
@@ -111,7 +112,8 @@ def pick_and_place(
             held.clear()
             demo.cube[2] = CUBE / 2
             rig.arm.object_at = None
-            grip(1.0)
+            if not grip(1.0):
+                return False
             say("the cube stands on the other side")
             if not (go(poses["over there"]) and go(READY)):
                 return False

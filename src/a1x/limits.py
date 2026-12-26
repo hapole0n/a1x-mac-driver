@@ -23,8 +23,9 @@ class SafetyConfig:
     max_jerk: float = 3.0
     joint_margin: float = float(np.deg2rad(3.0))
     start_tolerance: float = 0.06  # the elbow of an arm at rest may read a little outside its limit
-    max_lead: float = 0.12  # target ahead of the measured angle, also the limit for a stuck joint
-    stuck_time: float = 0.25
+    max_lead: float = 0.08  # target ahead of the measured angle: longer than stuck_time means a stuck joint
+    stuck_time: float = 0.15
+    gate_lead: float = 0.18  # the gate refuses a target that is further away, whatever the reason
     max_effort: float = 20.0
     overload_time: float = 0.1
     feedback_timeout: float = 0.05
@@ -48,6 +49,8 @@ class SafetyConfig:
         for name in ("max_acceleration", "max_jerk", "max_lead", "feedback_timeout", "deadman_timeout", "ramp_time"):
             if not getattr(self, name) > 0.0:
                 raise ValueError(f"{name} must be above 0")
+        if self.max_lead + HARD_SPEED_CAP * self.stuck_time > self.gate_lead:
+            raise ValueError("the gate would refuse frames before a stuck joint is recognised")
         if self.joint_margin < 0.0:
             raise ValueError("joint_margin must not be negative")
 
@@ -154,7 +157,7 @@ class Gate:
                 )
             lead = np.abs(q - measured)
             away = lead > np.abs(self._last - measured) + 1e-6  # coming back to the arm is always allowed
-            if np.any(away & (lead > 1.5 * self.config.max_lead)):
+            if np.any(away & (lead > self.config.gate_lead)):
                 raise GateError(f"J{int(lead.argmax()) + 1} is {np.rad2deg(lead.max()):.1f} deg away from its target")
             self._last, self._streaming = q, True
             return
