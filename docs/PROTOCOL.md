@@ -68,7 +68,8 @@ After code 1 alone the arm holds its place and reports angles again, but does no
 has fallen, and until code 1 it reports the pose from before the fall. So the driver sends code 1 without any target, waits
 for ten living angles that agree, makes this pose the target, and sends 5 and 6 only while every joint stands within 1 degree
 of its target. Otherwise it stops with a fault. N1 streams the measured pose before code 1 as well. I left that out, because at
-this moment the pose is old. None of this has been tried on a real arm.
+this moment the pose is old. `stop()` ends the waking: no further code leaves, only after code 5 the code 6 still follows, because
+I do not know whether the motors hold without it. None of this has been tried on a real arm.
 
 **When the targets stop**, the arm keeps the pose in which it is and does not fall (N). After what time is not published.
 
