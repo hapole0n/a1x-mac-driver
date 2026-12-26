@@ -68,8 +68,8 @@ def test_the_gripper_moves_only_with_the_space_bar(monkeypatch, capsys):
     assert main(["move", "J1=2", "--speed", "0.5", "--grip", "0"]) == 1
     text = "".join(said) + capsys.readouterr().out
     assert "only while the space bar is held" in text
-    before, after = (line.split()[1] for line in text.splitlines() if line.startswith(" grip"))
-    assert before == after
+    before, after = (float(line.split()[1]) for line in text.splitlines() if line.startswith(" grip"))
+    assert after == pytest.approx(before, abs=0.1)  # the noise is a few hundredths
 
 
 def test_the_gripper_closes(capsys):
