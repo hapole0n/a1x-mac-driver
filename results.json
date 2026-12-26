@@ -12,23 +12,41 @@
   "ik_poses": 300,
   "ik_solved": 296,
   "ik_largest_position_error_mm": 0.099,
-  "ik_median_ms": 3.1
+  "ik_median_ms": 16.1
  },
  "gate": {
   "frames": 100000,
   "passed": 23232,
   "passed_but_wrong": 0,
-  "median_check_us": 107
+  "median_check_us": 158
  },
  "pulled_cable": {
   "runs": 60,
   "driver_stops_after_ms_max": 55,
-  "arm_moves_on_deg_max": 1.07,
-  "frames_sent_afterwards": 0
+  "arm_moves_on_deg_max": 1.06,
+  "frames_sent_afterwards": 0,
+  "frames_waiting_in_the_adapter_max": 10,
+  "of_them_sent_after_plugging_in": 0
  },
  "dead_mans_switch": {
   "stops_after_ms": 650,
   "way_deg": 14.0
+ },
+ "gripper_switch": {
+  "stops_after_ms": 260,
+  "way_rad": 0.26
+ },
+ "wrong_angle_frame": {
+  "runs": 60,
+  "refused": 60,
+  "arm_moves_deg_max": 0.0
+ },
+ "waking_a_fallen_arm": {
+  "runs": 12,
+  "ready": 12,
+  "old_pose_wrong_by_deg_max": 76.2,
+  "arm_moves_deg_max": 0.06,
+  "speed_deg_s_max": 0.7
  },
  "stuck_joint": [
   {
@@ -125,7 +143,7 @@
   }
  ],
  "driver_step": {
-  "median_us": 217,
+  "median_us": 299,
   "budget_us": 5000
  }
 }
