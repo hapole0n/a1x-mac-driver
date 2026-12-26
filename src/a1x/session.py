@@ -25,12 +25,13 @@ class Session:
 
     with Session("sim") as arm:
         arm.enable(i_understand_the_risk=True)
-        arm.move([0, 40, -60, 0, 0, 0], hold=lambda: True)
+        arm.move([0, 40, -60, 0, 0, 0], hold=lambda: True)  # in the simulation: nobody holds a switch
     """
 
     def __init__(self, spec: str, config: SafetyConfig | None = None, folder: Path | None = None) -> None:
         self.simulated: SimArm | None = None
         self.recorder = Recorder(folder, time.time()) if folder else None
+        self.recorder_failed = False
         record = self.recorder.frame if self.recorder else None
         if spec == "sim":
             rig = Rig(config, record=record)
@@ -53,17 +54,20 @@ class Session:
         return self
 
     def __exit__(self, *_: object) -> None:
-        if self.driver.state is State.ENABLED and self._thread.is_alive():
+        try:
             with self._lock:
+                leaving = self.driver.state is State.ENABLED and self._thread.is_alive()
                 self.driver.disable()
-            self.wait(lambda: self.driver.state is not State.ENABLED, 2.0)
-        self._stop.set()
-        self._thread.join(timeout=2.0)
-        self.driver.close()
-        if self.simulated:
-            self.simulated.transport.close()
-        if self.recorder:
-            self.recorder.close()
+            if leaving:
+                self.wait(lambda: self.driver.state is not State.ENABLED, 2.0)
+        finally:
+            self._stop.set()
+            self._thread.join(timeout=2.0)
+            self.driver.close()
+            if self.simulated:
+                self.simulated.transport.close()
+            if self.recorder:
+                self.recorder.close()
 
     def _loop(self) -> None:
         begin = due = time.perf_counter()
@@ -84,22 +88,32 @@ class Session:
                 else:
                     self.late += 1
                     due = time.perf_counter()
-        except BaseException as e:  # the thread must not end in silence
-            self._error = e
+        except BaseException as e:  # the thread must not end in silence, and nothing may be sent without it
+            with self._lock:
+                self._error = e
+                self.driver.abort(f"{type(e).__name__}: {e}")
 
     def _note(self) -> None:
         now = (self.driver.state, str(self.driver.fault or ""))
-        if self.recorder and now != self._said:
-            self.recorder.event(self._now, now[0].value + (f", {now[1]}" if now[1] else ""))
+        if self.recorder and not self.recorder_failed and now != self._said:
+            try:
+                self.recorder.event(self._now, now[0].value + (f", {now[1]}" if now[1] else ""))
+            except (OSError, ValueError) as e:
+                self.recorder_failed = True
+                self.driver.recording_failed(e)
         self._said = now
+
+    def _check_loop(self) -> None:
+        """Raises if nobody calls the driver any more. A caller that waits would wait for ever."""
+        if self._error or not self._thread.is_alive():
+            raise RuntimeError(f"the control loop has ended: {self._error}") from self._error
 
     def wait(self, condition: Callable[[], bool], timeout: float) -> bool:
         """Waits until a condition is true, looks every 5 ms."""
         end = time.monotonic() + timeout
         while time.monotonic() < end:
-            if self._error:
-                raise RuntimeError("the control loop has ended") from self._error
             with self._lock:
+                self._check_loop()
                 if condition():
                     return True
             time.sleep(PERIOD)
@@ -129,27 +143,42 @@ class Session:
         """
         with self._lock:
             self.driver.move(np.deg2rad(degrees), speed)
-        released: float | None = None
-        while True:
-            with self._lock:
-                if self.driver.state is not State.ENABLED:
-                    return False
-                if not self.driver.moving:
-                    return released is None or released != np.inf
-                if hold():
-                    self.driver.press()
-                    released = None if released != np.inf else released
-                elif released is None:
-                    released = self._now
-                elif self._now - released > 2.0:
-                    self.driver.stop()
-                    released = np.inf
-            time.sleep(PERIOD)
+        return self._while_held(lambda: self.driver.moving, hold)
 
-    def grip(self, opening: float, timeout: float = 5.0) -> None:
-        """Moves the gripper and waits until it is there or holds something."""
+    def grip(self, opening: float, hold: Callable[[], bool], timeout: float = 5.0) -> bool:
+        """Moves the gripper while `hold()` is true. True if it got there or holds something.
+
+        `hold` is the same dead man's switch as in `move`: a finger between the jaws is as bad as one under the arm.
+        """
         with self._lock:
             self.driver.grip(opening)
-        c = self.driver.config
+        d, c = self.driver, self.driver.config
         goal = c.gripper_closed + opening * (c.gripper_open - c.gripper_closed)
-        self.wait(lambda: self.driver.gripper_holds or abs(self.driver.joints.gripper - goal) < 0.05, timeout)
+
+        def there() -> bool:
+            return d.gripper_holds or bool(abs(d.joints.gripper - goal) < 0.05)
+
+        return self._while_held(lambda: not there(), hold, timeout) and there()
+
+    def _while_held(self, busy: Callable[[], bool], hold: Callable[[], bool], timeout: float = np.inf) -> bool:
+        """Passes the switch on to the driver until `busy()` ends. False after a fault, a release of 2 s, a timeout."""
+        begin, released = self._now, None
+        while True:
+            held = hold()  # outside the lock: a slow answer must not stop the control loop
+            with self._lock:
+                self._check_loop()
+                if self.driver.state is not State.ENABLED:
+                    return False
+                if not busy():
+                    return True
+                if held:
+                    self.driver.press()
+                    released = None
+                elif released is None:
+                    released = self._now
+                if (released is not None and self._now - released > 2.0) or self._now - begin > timeout:
+                    self.driver.stop()
+                    break
+            time.sleep(PERIOD)
+        self.wait(lambda: not self.driver.moving, 2.0)
+        return False

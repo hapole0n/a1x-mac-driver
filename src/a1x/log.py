@@ -56,8 +56,10 @@ class Recorder:
 
     def close(self) -> None:
         """Closes both files."""
-        self._bus.close()
-        self._events.close()
+        try:
+            self._bus.close()
+        finally:
+            self._events.close()
 
 
 class ReplayTransport:

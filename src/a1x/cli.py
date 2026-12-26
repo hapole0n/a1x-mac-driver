@@ -9,6 +9,7 @@ import shutil
 import sys
 import time
 from collections import Counter
+from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -154,18 +155,25 @@ def cmd_move(args: argparse.Namespace) -> int:
             ok = s.driver.state is State.ENABLED
             print(table(s.driver))
             args.goal = []
-        while args.goal:
-            try:
-                ok = s.move(goal, (lambda: True) if bar is None else bar.held, args.speed)
-            except GateError as e:
-                print(f"refused: {e}")
-                ok = False
-            if ok or bar is None or bar.quit or s.driver.state is not State.ENABLED:
-                break
-            if not s.wait(bar.held, 60.0):
-                break
+        hold = (lambda: True) if bar is None else bar.held
+
+        def again(action: Callable[[], bool]) -> bool:
+            """Until it is done: after the space bar was released the action waits for it and goes on."""
+            while True:
+                try:
+                    if action():
+                        return True
+                except GateError as e:
+                    print(f"refused: {e}")
+                    return False
+                if bar is None or bar.quit or s.driver.state is not State.ENABLED or not s.wait(bar.held, 60.0):
+                    return False
+
+        if args.goal:
+            ok = again(lambda: s.move(goal, hold, args.speed))
         if ok and args.grip is not None:
-            s.grip(args.grip)
+            print("the gripper moves, only while the space bar is held" if bar else "the gripper moves")
+            ok = again(lambda: s.grip(args.grip, hold))
         s.wait(lambda: False, 0.3)
         print(table(s.driver))
     saved(args, s)
@@ -262,7 +270,7 @@ def parser() -> argparse.ArgumentParser:
     bus(s)
     s.add_argument("goal", nargs="+", help="J1=10 or J1+=5, in degrees")
     s.add_argument("--speed", type=float, default=0.1, help=f"rad/s, 0.1 is 6 deg/s, at most {HARD_SPEED_CAP}")
-    s.add_argument("--grip", type=float, help="at the end: 0 closes the gripper, 1 opens it")
+    s.add_argument("--grip", type=float, help="at the end, with the space bar held: 0 closes the gripper, 1 opens it")
     s.add_argument("--recover", action="store_true", help="wake a released arm, the motors let go for a moment")
     s.add_argument("--auto", action="store_true", help="no space bar, only with the simulated arm")
     s.add_argument("--i-understand-the-risk", action="store_true")
