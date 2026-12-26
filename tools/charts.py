@@ -16,7 +16,10 @@ AIR = np.deg2rad([0.0, 40.0, -60.0, 20.0, 0.0, 0.0])
 
 
 def stops() -> None:
-    """Speed of the target and of the arm while the driver stops, for three reasons."""
+    """Way of the target and of the arm while the driver stops, for three reasons.
+
+    Each run is one of the runs in results.json: the cable at another moment, the stuck joint the row J1.
+    """
 
     def switch(rig):
         rig.pressing = False
@@ -29,10 +32,12 @@ def stops() -> None:
 
     fig, axes = plt.subplots(1, 3, figsize=(9.6, 3.3), sharey=True)
     titles = ("Space bar released", "Cable pulled", "J1 stuck")
-    for ax, title, event in zip(axes, titles, (switch, cable, stuck), strict=True):
+    far, goal = np.deg2rad([90.0, 40.0, -60.0, 20.0, 0.0, 0.0]), np.deg2rad([30.0, 60.0, -80.0, 40.0, 20.0, -30.0])
+    runs = ((switch, far, 2.0), (cable, far, 2.0), (stuck, goal, 1.0))
+    for ax, title, (event, there, moment) in zip(axes, titles, runs, strict=True):
         with Rig(SafetyConfig(max_speed=0.5), q=AIR) as rig:
             rig.start()
-            rig.driver.move(np.deg2rad([90.0, 40.0, -60.0, 20.0, 0.0, 0.0]))
+            rig.driver.move(there)
             rows = []
             rig.on_step = lambda r=rig, k=rows: k.append(
                 (
@@ -42,21 +47,21 @@ def stops() -> None:
                     r.driver.fault is not None,
                 )
             )
-            rig.run(1.8)
-            t0 = rig.now
+            rig.run(moment)
+            t0, q0 = rig.now, rig.arm.q[0]
             event(rig)
             rig.run(1.0)
         t, target, arm, fault = np.array(rows, float).T
         t = (t - t0) * 1000
-        ax.plot(t, np.rad2deg(target), color="#d02020", label="target", lw=2.6)
-        ax.plot(t, np.rad2deg(arm), color="#000080", label="arm", lw=1.6)
+        ax.plot(t, np.rad2deg(target - q0), color="#d02020", label="target", lw=2.6)
+        ax.plot(t, np.rad2deg(arm - q0), color="#000080", label="arm", lw=1.6)
         ax.axvline(0, color="#808080", lw=1)
         if fault.any():
             at = t[np.argmax(fault > 0)]
             ax.axvline(at, color="#c47622", lw=1.4, ls="--")
-            ax.text(at + 15, 23, f"driver stops\nafter {at:.0f} ms", color="#8a4d10", fontsize=9)
-        ax.set(title=title, xlim=(-300, 1000), ylim=(20, 55), xlabel="time in ms")
-    axes[0].set_ylabel("J1 in degrees")
+            ax.text(at + 15, -7, f"driver stops\nafter {at:.0f} ms", color="#8a4d10", fontsize=9)
+        ax.set(title=title, xlim=(-300, 1000), ylim=(-9, 18), xlabel="time in ms")
+    axes[0].set_ylabel("J1, degrees from the event")
     axes[0].legend(loc="lower right")
     print(okno(fig, ASSETS / "stops.png", "Three ways to stop, simulated arm at 29 deg/s", "scope"))
 

@@ -14,6 +14,7 @@ from a1x.limits import Gate, GateError, SafetyConfig
 from a1x.sim import Rig, SimConfig
 from a1x.sim.demo import TO, pick_and_place
 from a1x.state import State
+from a1x.transport import Frame, open_transport
 
 ROOT = Path(__file__).resolve().parent.parent
 AIR = np.deg2rad([0.0, 40.0, -60.0, 20.0, 0.0, 0.0])
@@ -75,7 +76,7 @@ def gate() -> dict:
 def cable() -> dict:
     """The cable is pulled at 60 random moments of a move at 0.5 rad/s."""
     rng = np.random.default_rng(8)
-    reaction, moved, sent = [], [], []
+    reaction, moved, sent, waited, left = [], [], [], [], 0
     for i in range(60):
         with Rig(FAST, SimConfig(seed=i), q=AIR) as rig:
             rig.start()
@@ -83,18 +84,99 @@ def cable() -> dict:
             rig.run(rng.uniform(0.3, plan.duration - 0.3))
             rig.arm.plugged = False
             pulled, there = rig.now, rig.arm.q.copy()
+            waiting: list[int] = []
+            rig.on_step = lambda r=rig, w=waiting: w.append(len(r.adapter.waiting))
             rig.run(0.5, lambda r=rig: r.driver.state is State.FAULT)
+            waited.append(max(waiting))
             reaction.append((rig.driver.fault.time - pulled) * 1000)
             before = rig.driver.sent
             rig.run(1.0)
             sent.append(rig.driver.sent - before)
             moved.append(np.rad2deg(np.abs(rig.arm.q - there).max()))
+            ear = open_transport(rig.adapter.name)
+            rig.arm.plugged = True
+            rig.run(0.5)
+            while (frame := ear.receive()) is not None:
+                left += frame.id in p.HOST_IDS
+            ear.close()
     return {
         "runs": 60,
         "driver_stops_after_ms_max": round(max(reaction)),
         "arm_moves_on_deg_max": round(float(max(moved)), 2),
         "frames_sent_afterwards": int(sum(sent)),
+        "frames_waiting_in_the_adapter_max": max(waited),
+        "of_them_sent_after_plugging_in": left,
     }
+
+
+def wrong_frames() -> dict:
+    """One frame with random angles inside the limits, read instead of the real one. The switch is released."""
+    rng, moved, refused = np.random.default_rng(21), [], 0
+    for i in range(60):
+        with Rig(FAST, SimConfig(seed=i), q=AIR) as rig:
+            rig.start()
+            rig.pressing = False
+            rig.run(0.5)
+            other = open_transport(rig.adapter.name)
+            other.read_only = False
+            model = rig.driver.kinematics.model
+            q, there = rng.uniform(model.lower, model.upper), rig.arm.q.copy()
+            rig.arm.loss = 1.0
+            other.send(Frame(p.FrameId.FEEDBACK, p.encode_feedback(np.append(q, -1.0), np.zeros(7), np.zeros(7))))
+            rig.step()
+            rig.arm.loss = 0.0
+            most = 0.0
+            for _ in range(200):
+                rig.step()
+                most = max(most, float(np.rad2deg(np.abs(rig.arm.q - there).max())))
+            moved.append(most)
+            refused += rig.driver.tracker.refused
+            other.close()
+    return {"runs": 60, "refused": refused, "arm_moves_deg_max": round(max(moved), 3)}
+
+
+def waking() -> dict:
+    """An arm in the air is released, falls, and is woken where it lies. It reports its old pose until then."""
+    rng, moved, speed, old, ready = np.random.default_rng(5), [], [], [], 0
+    for i in range(12):
+        start = AIR + rng.uniform(-0.3, 0.3, 6)
+        with Rig(SafetyConfig(), SimConfig(seed=i), q=start) as rig:
+            rig.driver.connect()
+            rig.run(0.3)
+            rig.arm.release()
+            rig.run(6.0)
+            lies = rig.arm.q.copy()
+            old.append(np.rad2deg(np.abs(rig.driver.joints.position - lies).max()))
+            rows: list[tuple[float, float]] = []
+            rig.on_step = lambda r=rig, k=rows, a=lies: k.append((np.abs(r.arm.q - a).max(), np.abs(r.arm.v).max()))
+            rig.driver.enable(i_understand_the_risk=True, recover=True)
+            ready += rig.run(6.0, lambda r=rig: r.driver.ready)
+            way, fast = np.rad2deg(np.array(rows).max(axis=0))
+            moved.append(way)
+            speed.append(fast)
+    return {
+        "runs": 12,
+        "ready": ready,
+        "old_pose_wrong_by_deg_max": round(float(max(old)), 1),
+        "arm_moves_deg_max": round(float(max(moved)), 2),
+        "speed_deg_s_max": round(float(max(speed)), 1),
+    }
+
+
+def gripper() -> dict:
+    """The switch is released while the gripper closes."""
+    with Rig(FAST, q=AIR) as rig:
+        rig.start()
+        rig.driver.grip(1.0)
+        rig.run(3.0)
+        rig.driver.grip(0.0)
+        rig.run(0.5)
+        rig.pressing = False
+        t, jaw, last = rig.now, rig.arm.gripper, None
+        while last != rig.arm.gripper:
+            last = rig.arm.gripper
+            rig.step()
+        return {"stops_after_ms": round((rig.now - t) * 1000), "way_rad": round(rig.arm.gripper - jaw, 2)}
 
 
 def loss() -> list[dict]:
@@ -194,6 +276,9 @@ def main() -> None:
         ("gate", gate),
         ("pulled_cable", cable),
         ("dead_mans_switch", switch),
+        ("gripper_switch", gripper),
+        ("wrong_angle_frame", wrong_frames),
+        ("waking_a_fallen_arm", waking),
         ("stuck_joint", stuck),
         ("lost_frames", loss),
         ("driver_step", step_time),
