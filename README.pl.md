@@ -111,7 +111,7 @@ W Pythonie:
 from a1x.session import Session
 
 with Session("sim") as arm:
-    print(arm.listen())                                   # sześć kątów w stopniach
+    print(arm.listen())  # sześć kątów w stopniach
     arm.enable(i_understand_the_risk=True)
     arm.move([20, 40, -60, 20, 0, 0], hold=lambda: True)  # hold to przycisk czuwania
     arm.grip(1.0)

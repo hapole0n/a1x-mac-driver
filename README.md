@@ -111,7 +111,7 @@ From Python:
 from a1x.session import Session
 
 with Session("sim") as arm:
-    print(arm.listen())                                   # six angles in degrees
+    print(arm.listen())  # six angles in degrees
     arm.enable(i_understand_the_risk=True)
     arm.move([20, 40, -60, 20, 0, 0], hold=lambda: True)  # hold is the dead man's switch
     arm.grip(1.0)
