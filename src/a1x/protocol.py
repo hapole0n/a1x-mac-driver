@@ -1,8 +1,9 @@
 """Frames of the A1X on its CAN FD bus.
 
 The vendor does not publish them. The identifiers, the order of the fields and the scales come from the public notes of
-the package `galaxeo` (docs/PROTOCOL.md there), whose authors recovered them and checked them on their arms. This module
-is written from that description. `docs/PROTOCOL.md` of this repository says for every fact where it comes from.
+the package `galaxeo` (docs/PROTOCOL.md there), whose authors read them out of a library of the vendor and compared them
+with a live arm. This module is written from that description. `docs/PROTOCOL.md` of this repository says for every fact
+where it comes from.
 All numbers are big-endian int16.
 """
 
@@ -20,6 +21,7 @@ from a1x.model import N_JOINTS
 class FrameId(IntEnum):
     """Identifiers on the bus. H: sent by the computer, A: sent by the arm."""
 
+    HEARTBEAT = 0x023  # H, 1 byte, 2 to 4 times a second from the program of the vendor. This driver never sends it
     JOINT_COMMAND = 0x050  # H, 60 bytes
     GRIPPER_COMMAND = 0x051  # H, 10 bytes
     FEEDBACK = 0x052  # A, 48 bytes, 200 times a second
@@ -28,7 +30,8 @@ class FrameId(IntEnum):
     VERSION = 0x055  # A, 64 bytes, once a second
 
 
-HOST_IDS = frozenset({FrameId.JOINT_COMMAND, FrameId.GRIPPER_COMMAND, FrameId.FUNCTION})
+#: Only a computer sends these. From somebody else they mean that another program is on the bus.
+HOST_IDS = frozenset({FrameId.HEARTBEAT, FrameId.JOINT_COMMAND, FrameId.GRIPPER_COMMAND, FrameId.FUNCTION})
 FEEDBACK_HZ = 200.0
 N_GROUPS = N_JOINTS + 1  # six joints and the gripper
 

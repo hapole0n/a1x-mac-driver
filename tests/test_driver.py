@@ -108,6 +108,23 @@ def test_enable_refuses_a_second_program():
             rig.driver.enable(i_understand_the_risk=True)
 
 
+def test_the_heartbeat_of_the_vendors_program_is_a_second_program():
+    with Rig(q=AIR) as rig:
+        other = open_transport(rig.driver.transport.name)
+        other.read_only = False
+        heartbeat = Frame(p.FrameId.HEARTBEAT, b"\x01", fd=False)
+        rig.start()
+        other.send(heartbeat)
+        rig.run(0.01)
+        assert rig.driver.fault.reason is Reason.OTHER_WRITER
+        rig.driver.reset()
+        for _ in range(4):  # twice a second and nothing else
+            other.send(heartbeat)
+            rig.run(0.5)
+        with pytest.raises(StateError, match="another program"):
+            rig.driver.enable(i_understand_the_risk=True)
+
+
 def test_a_deaf_arm_is_noticed_before_anything_moves():
     with Rig(q=AIR) as rig:
         rig.arm.deaf = True
