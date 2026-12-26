@@ -191,6 +191,7 @@ class Driver:
         for s in np.linspace(0.0, 1.0, 2 + int(np.abs(goal - self._target).max() / 0.02)):
             self.gate.check_pose(self._target + s * (goal - self._target))
         self._move, self._move_time, self._stopping = plan, 0.0, False
+        self._pressed = -np.inf  # a press from before the request does not count for it
         self._throttle.reset()
         return plan
 
@@ -209,6 +210,7 @@ class Driver:
         c = self.config
         self._grip_goal = c.gripper_closed + opening * (c.gripper_open - c.gripper_closed)
         self.gripper_holds, self._grip_contact = False, 0
+        self._pressed = -np.inf
 
     def stop(self) -> None:
         """Soft stop: slows down on the planned line and then holds the arm where it is. The gripper stops at once."""

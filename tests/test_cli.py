@@ -44,6 +44,40 @@ def test_move_record_report_replay(tmp_path, capsys):
     assert float(rows[-1].split(",")[1]) == pytest.approx(5.0, abs=0.3)
 
 
+def test_the_gripper_moves_only_with_the_space_bar(monkeypatch, capsys):
+    """The bar is held for the move and released for the gripper, then another key ends the program."""
+
+    class Bar:
+        quit = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def held(self):
+            said.append(capsys.readouterr().out)
+            if "the gripper moves" not in "".join(said):
+                return True
+            self.quit = True
+            return False
+
+    said = []
+    monkeypatch.setattr("a1x.keys.SpaceBar", Bar)
+    assert main(["move", "J1=2", "--speed", "0.5", "--grip", "0"]) == 1
+    text = "".join(said) + capsys.readouterr().out
+    assert "only while the space bar is held" in text
+    before, after = (line.split()[1] for line in text.splitlines() if line.startswith(" grip"))
+    assert before == after
+
+
+def test_the_gripper_closes(capsys):
+    assert main(["move", "J1=2", "--speed", "0.5", "--grip", "0", "--auto"]) == 0
+    last = [line for line in capsys.readouterr().out.splitlines() if line.startswith(" grip")][-1]
+    assert abs(float(last.split()[1])) < 4.0
+
+
 def test_errors_are_one_line(capsys):
     assert main(["scan", "--bus", "gs_usb:0"]) == 1
     assert capsys.readouterr().err.startswith("a1x: gs_usb cannot be used")

@@ -445,6 +445,16 @@ def test_gripper_needs_the_switch(rig):
     assert rig.arm.gripper == pytest.approx(0.039, abs=0.01)
 
 
+def test_a_press_from_before_the_request_does_not_count(rig):
+    before, stands = rig.arm.gripper, rig.driver.target
+    rig.pressing = False  # held until now, so the switch would be fresh for another 250 ms
+    rig.driver.grip(0.0)
+    rig.driver.move(GOAL)
+    rig.run(0.5)
+    assert rig.arm.gripper == before
+    assert np.array_equal(rig.driver.target, stands)
+
+
 @pytest.mark.parametrize("ask", ["stop", "disable"])
 def test_stop_and_disable_stop_the_gripper_with_the_switch_held(rig, ask):
     rig.driver.grip(1.0)
