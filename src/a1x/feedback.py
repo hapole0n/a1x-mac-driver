@@ -15,6 +15,7 @@ COMMANDED_SPEED = 3.0  # rad/s, five times the hard cap of the driver: an arm th
 NOISE = 0.003  # rad between two frames of a joint that stands still
 STEADY_FRAMES = 10
 STEADY_SPREAD = 0.01  # rad between the smallest and the largest of these frames
+NEWEST = 3  # so many of the last frames must not all be the same
 STEADY_AGE = 0.25  # s in which they have to arrive
 
 
@@ -70,10 +71,14 @@ class Tracker:
         return False
 
     def steady(self, now: float, *, alive: bool = False) -> bool:
-        """The last frames came one after the other, agree, and end as they should. `alive`: they also differ."""
+        """The last frames came one after the other, agree, and end as they should.
+
+        `alive`: they also differ, the newest ones too. A real measurement has noise, a released arm repeats itself.
+        """
         if len(self._recent) < STEADY_FRAMES or now - self._recent[0][0] > STEADY_AGE:
             return False
         q = np.array([r[1] for r in self._recent])
-        if alive and len({r[3] for r in self._recent}) < 3:
+        data = [r[3] for r in self._recent]
+        if alive and (len(set(data)) < 3 or len(set(data[-NEWEST:])) < 2):
             return False
         return bool(np.all(np.ptp(q, axis=0) <= STEADY_SPREAD) and all(r[2] for r in self._recent))

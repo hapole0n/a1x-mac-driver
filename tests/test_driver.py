@@ -154,6 +154,19 @@ def test_a_released_arm_needs_recover():
         assert rig.go(rig.driver.target + np.deg2rad([5, 10, -10, 0, 0, 0]))
 
 
+@pytest.mark.parametrize("wait", [0.02, 0.03, 0.05, 0.3, 0.7, 0.95])
+def test_an_arm_that_was_released_a_moment_ago_is_not_enabled(wait):
+    """It falls, but reports the pose from before for ever. That is noticed before the whole second is over."""
+    with Rig(q=AIR) as rig:
+        rig.driver.connect()
+        rig.run(0.5)
+        rig.arm.release()
+        rig.run(wait)
+        with pytest.raises(StateError, match="repeats the same frame"):
+            rig.driver.enable(i_understand_the_risk=True)
+        assert rig.driver.sent == 0 and rig.driver.transport.read_only
+
+
 def test_waking_an_arm_that_has_fallen_does_not_throw_it():
     with Rig(q=AIR) as rig:
         rig.driver.connect()
@@ -304,11 +317,50 @@ def test_taking_the_load_off_follows_the_arm_and_not_one_old_sample(rig):
     rig.run(1.0)
     rig.arm.stuck = {0}
     assert rig.run(5.0, lambda: rig.driver.state is State.FAULT)
-    for _ in range(100):  # somebody pushes the stuck joint slowly by 5 deg
+    last = rig.driver.target
+    for _ in range(100):  # somebody pushes the stuck joint by up to 5 deg, until the load is off
+        if rig.driver.target is None:
+            break
         rig.arm.q[0] -= np.deg2rad(0.05)
         rig.step()
-    assert rig.driver.target is not None
-    assert np.rad2deg(abs(rig.driver.target[0] - rig.arm.q[0])) < 1.0
+        last = rig.driver.target if rig.driver.target is not None else last
+    assert rig.driver.transport.read_only
+    assert np.rad2deg(abs(last[0] - rig.arm.q[0])) < 1.0
+
+
+@pytest.mark.parametrize("speed", [0.2, 0.5])
+@pytest.mark.parametrize("drift", [-2.0, -0.3, 0.1, 0.3, 0.5, 2.0])
+def test_a_drifting_angle_does_not_lead_the_arm_away(speed, drift):
+    """The angle of J2 runs away while the arm stands still. Every single frame looks possible."""
+    with Rig(SafetyConfig(max_speed=speed), q=AIR) as rig:
+        rig.start()
+        rig.pressing = False
+        rig.run(0.3)
+        there, begin, feedback = rig.arm.q.copy(), rig.now, rig.arm._feedback
+
+        def wrong():
+            q = rig.arm.q
+            rig.arm.q = q + np.array([0.0, drift * (rig.now - begin), 0.0, 0.0, 0.0, 0.0])
+            frame = feedback()
+            rig.arm.q = q
+            return frame
+
+        rig.arm._feedback = wrong
+        rig.run(3.0)
+        assert rig.driver.fault.reason in (Reason.STUCK, Reason.GATE)
+        assert rig.driver.transport.read_only
+        assert np.rad2deg(np.abs(rig.arm.q - there).max()) < 5.0
+
+
+def test_the_driver_goes_quiet_when_the_load_is_off(rig):
+    rig.driver.move(GOAL)
+    rig.run(1.0)
+    rig.arm.stuck = {0}
+    assert rig.run(5.0, lambda: rig.driver.state is State.FAULT)
+    begin = rig.now
+    assert rig.run(1.0, lambda: rig.driver.target is None)
+    assert rig.now - begin < 0.5  # and not after the whole second
+    assert np.abs(rig.arm.torque[0]) < 5.0
 
 
 def test_enable_directly_after_a_wrong_frame_is_refused():

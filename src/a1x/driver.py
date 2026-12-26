@@ -28,6 +28,10 @@ STATUS_DELAY = 0.3
 WRONG_FRAMES = 3
 #: A late step moves the target on by so many periods at most. The gate allows no more in one frame.
 LATEST = 1.25
+#: After a fault: the target is at the arm when it is this close, in rad. The noise of the angles is ten times smaller.
+AT_THE_ARM = 0.003
+#: After a fault: of the first way of the target, in rad, at least half must bring it nearer to the arm.
+RELAX_PROOF = 0.03
 #: Waking a released arm: pause between the codes, longest wait for one step, largest distance of target and arm in rad.
 RECOVERY_PAUSE, RECOVERY_LIMIT, RECOVERY_LEAD = 0.3, 2.0, float(np.deg2rad(1.0))
 
@@ -96,6 +100,8 @@ class Driver:
         self._pressed = -np.inf
         self._bad_since = {Reason.STUCK: np.inf, Reason.OVERLOAD: np.inf}
         self._relax_until: float | None = None
+        self._relax_from: np.ndarray | None = None  # the target at the moment of the fault
+        self._relax_lead = np.zeros(N_JOINTS)  # and its distance from the arm
         self._grip: float | None = None  # the target that is being sent, None before the first one
         self._grip_goal: float | None = None
         self._grip_contact = 0
@@ -131,8 +137,13 @@ class Driver:
 
     @property
     def steady(self) -> bool:
-        """The last angles agree with each other, the arm can be enabled."""
+        """The last angles agree with each other."""
         return self.tracker.steady(self._now)
+
+    @property
+    def alive(self) -> bool:
+        """The last angles agree and are measured now: the arm can be enabled. A released one repeats its last frame."""
+        return self.tracker.steady(self._now, alive=True)
 
     def connect(self) -> None:
         """Starts to listen."""
@@ -156,6 +167,8 @@ class Driver:
             raise StateError("the arm repeats the same frame, it was released: enable(recover=True)")
         if not self.steady:
             raise StateError("the last angles do not agree or their frames have an unknown end: wait and look at them")
+        if not recover and not self.alive:
+            raise StateError("the arm repeats the same frame, it may just have been released: wait and look at it")
         self._forget_motion()
         self.gate.open(self.joints.position, recover=recover)
         try:
@@ -408,7 +421,7 @@ class Driver:
             self._send(Frame(p.FrameId.FUNCTION, p.encode_function(p.Function.ENABLE), fd=False))
             r.stage, r.since = "wake", self._now
         elif r.stage == "wake":
-            if still and self.tracker.steady(self._now, alive=True) and self._start_at(q, waking=True):
+            if still and self.alive and self._start_at(q, waking=True):
                 r.stage, r.since = "hold", self._now
         elif still and self._target is not None and np.abs(self._target - q).max() <= RECOVERY_LEAD:
             if r.stage == "again":  # the arm may have sunk a little: the session begins at the pose it has now
@@ -454,12 +467,27 @@ class Driver:
         return self._target + np.clip(goal - self._target, -reach, reach)
 
     def _relax(self, dt: float) -> None:
-        """After a fault with a working bus: takes the load off by leading the target to where the arm is now."""
-        assert self._relax_until is not None
+        """After a fault with a working bus: takes the load off by leading the target to where the arm is now.
+
+        It ends as soon as the target is there. A stuck joint stays where it is, so every step brings the target nearer.
+        If it does not, the joint follows the target: the angle is wrong or something heavy hangs on the arm, and going
+        on would only lead the arm away. And the target never goes further than `gate_lead` from where it was.
+        """
+        assert self._relax_until is not None and self._relax_from is not None and self._target is not None
         if self._now >= self._relax_until or self._now - self.joints.time > self.config.feedback_timeout:
             self._quiet()
             return
-        self._target = self._toward(self.joints.position, dt)
+        q, moved = self.joints.position, np.abs(self._target - self._relax_from)
+        nearer = self._relax_lead - np.abs(q - self._target)
+        if np.any((moved >= RELAX_PROOF) & (nearer < moved / 2)):
+            self._quiet()
+            return
+        reach = self.config.gate_lead
+        goal = np.clip(q, self._relax_from - reach, self._relax_from + reach)
+        if np.abs(goal - self._target).max() <= AT_THE_ARM:
+            self._quiet()
+            return
+        self._target = self._toward(goal, dt)
         self._send(Frame(p.FrameId.JOINT_COMMAND, p.encode_joints(self._target)))
 
     def _send(self, frame: Frame) -> None:
@@ -496,7 +524,8 @@ class Driver:
         if relax:
             self.gate.relaxing = True
             self._target = self.gate.last if self.gate.last is not None else self._target
-            self._relax_until = self._now + 1.0
+            self._relax_until, self._relax_from = self._now + 1.0, self._target.copy()
+            self._relax_lead = np.abs(self.joints.position - self._target)
         else:
             self._quiet()
 
