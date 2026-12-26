@@ -13,10 +13,10 @@ from a1x.sim.arm import SimConfig
 from a1x.sim.rig import Rig
 from a1x.state import State
 
-CUBE = 0.04  # edge of the cube in m
+CUBE = 0.05  # edge of the cube in m
 FROM, TO = np.array([0.28, 0.16]), np.array([0.27, -0.18])
 READY = np.deg2rad([0.0, 70.0, -85.0, 45.0, 0.0, 0.0])
-CUBE_ANGLE = -0.75  # assumed angle of the gripper motor at which the jaws touch the cube
+CUBE_ANGLE = -0.95  # assumed angle of the gripper motor at which the jaws touch the cube
 
 
 def looking_down(x: float, y: float, z: float) -> np.ndarray:
@@ -88,9 +88,9 @@ def pick_and_place(
         seed, poses = READY, {}
         for name, (x, y), z in (
             ("over", FROM, 0.13),
-            ("at", FROM, 0.035),
+            ("at", FROM, 0.033),
             ("over there", TO, 0.13),
-            ("at there", TO, 0.036),
+            ("at there", TO, 0.034),
         ):
             answer = kin.ik(looking_down(x, y, z), seed, margin=0.06)
             if not answer.ok:
