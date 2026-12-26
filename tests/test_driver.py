@@ -442,6 +442,59 @@ def test_pulled_cable(rig, at):
     assert np.rad2deg(np.abs(rig.arm.q - here).max()) < 0.2
 
 
+def pull_let_it_fall_and_plug_in(rig):
+    """The cable is out, targets wait in the adapter, the arm falls, the cable comes back."""
+    rig.driver.move(GOAL)
+    rig.run(1.0)
+    rig.arm.plugged = False
+    rig.run(0.03)
+    waiting = len(rig.adapter.waiting)
+    rig.run(0.3)
+    rig.arm.engaged = False
+    rig.run(3.0)
+    rig.arm.engaged, rig.arm.reference = True, rig.arm.q.copy()
+    ear, lies = sent_by_driver(rig), rig.arm.q.copy()
+    rig.arm.plugged = True
+    rig.run(1.0)
+    return waiting, ear(), np.rad2deg(np.abs(rig.arm.q - lies).max())
+
+
+def test_targets_that_wait_in_the_adapter_are_thrown_away(rig):
+    waiting, left, moved = pull_let_it_fall_and_plug_in(rig)
+    assert waiting >= 5  # they did wait
+    assert left == [] and moved < 0.2
+
+
+def test_an_adapter_that_cannot_throw_them_away_is_named_as_a_danger(rig):
+    rig.adapter.can_discard = False
+    waiting, left, moved = pull_let_it_fall_and_plug_in(rig)
+    assert len(left) >= waiting and moved > 10  # this is why FIRST_RUN.md says: end the program before you plug in
+    assert any("cannot drop waiting frames" in w for w in rig.driver.warnings)
+
+
+def test_enable_throws_old_frames_away_first():
+    with Rig(q=AIR) as rig:
+        rig.driver.connect()
+        rig.run(0.5)
+        old = Frame(p.FrameId.JOINT_COMMAND, p.encode_joints(GOAL))
+        rig.adapter.waiting.append(old)
+        ear = sent_by_driver(rig)
+        rig.driver.enable(i_understand_the_risk=True)
+        rig.run(0.5)
+        assert rig.driver.state is State.ENABLED
+        assert all(np.allclose(p.decode_command(f.data)[:, 0], AIR, atol=0.01) for f in ear())
+
+        def broken():
+            raise TransportError("no answer")
+
+        rig.driver.disable()
+        rig.run(0.5)
+        rig.adapter.discard = broken
+        with pytest.raises(StateError, match="wait in the adapter"):
+            rig.driver.enable(i_understand_the_risk=True)
+        assert rig.driver.transport.read_only
+
+
 @pytest.mark.parametrize(("joint", "reasons"), [(1, {Reason.OVERLOAD}), (5, {Reason.STUCK})])
 def test_stuck_joint(rig, joint, reasons):
     rig.driver.move(GOAL)

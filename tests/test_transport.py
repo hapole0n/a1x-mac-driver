@@ -1,6 +1,7 @@
+import can
 import pytest
 
-from a1x.transport import Frame, ReadOnlyError, TransportError, fd_timing, open_transport, pad
+from a1x.transport import CanTransport, Frame, ReadOnlyError, TransportError, fd_timing, open_transport, pad
 
 
 def test_bit_rates_and_sample_points():
@@ -33,6 +34,43 @@ def test_read_only_until_somebody_changes_it():
     assert a.receive() is None
     a.close()
     b.close()
+
+
+def test_discard_uses_the_way_of_each_adapter():
+    """Without hardware: which calls of python-can are made. What the adapters then do is not tested."""
+    calls = []
+
+    class Pcan(can.interfaces.pcan.PcanBus):
+        answer = True
+
+        def __init__(self):
+            pass
+
+        def reset(self):
+            calls.append("reset")
+            return self.answer
+
+        def __del__(self):
+            pass
+
+    class Slcan(can.interfaces.slcan.slcanBus):
+        def __init__(self):
+            pass
+
+        def _write(self, string):
+            calls.append(string)
+
+        def __del__(self):
+            pass
+
+    pcan = Pcan()
+    assert CanTransport(pcan, "pcan:x").discard() and calls == ["reset"]
+    pcan.answer = False
+    with pytest.raises(TransportError, match="did not clear"):
+        CanTransport(pcan, "pcan:x").discard()
+    calls.clear()
+    assert CanTransport(Slcan(), "slcan:x").discard() and calls == ["C", "O"]
+    assert not CanTransport(object(), "socketcan:can0").discard()  # python-can has nothing for it
 
 
 def test_gs_usb_is_refused_with_the_reason():

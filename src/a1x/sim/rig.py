@@ -9,6 +9,7 @@ import numpy as np
 
 from a1x.driver import Driver
 from a1x.limits import SafetyConfig
+from a1x.sim.adapter import SimAdapter
 from a1x.sim.arm import SimArm, SimConfig
 from a1x.state import State
 from a1x.transport import Frame, open_transport
@@ -31,7 +32,8 @@ class Rig:
         self._ends = open_transport(name), open_transport(name)
         extra = {} if q is None else {"q": q}
         self.arm = SimArm(self._ends[0], sim or SimConfig(), **extra)
-        self.driver = Driver(self._ends[1], config, record=record)
+        self.adapter = SimAdapter(self._ends[1], self.arm)
+        self.driver = Driver(self.adapter, config, record=record)
         self.now = 0.0
         self.pressing = True  # somebody holds the dead man's switch
         self.on_step: Callable[[], None] | None = None

@@ -6,6 +6,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import can
+import can.interfaces.pcan
+import can.interfaces.slcan
+import can.interfaces.virtual
 
 NOMINAL_BITRATE = 1_000_000
 DATA_BITRATE = 5_000_000
@@ -41,6 +44,9 @@ class Transport(Protocol):
 
     def receive(self) -> Frame | None:
         """The next frame that has arrived, None if there is none. Does not wait."""
+
+    def discard(self) -> bool:
+        """Throws away frames that wait in the adapter and have not left yet. False if this kind of bus cannot do it."""
 
     def close(self) -> None:
         """Lets go of the adapter."""
@@ -91,6 +97,26 @@ class CanTransport:
                 return None
             if not (m.is_error_frame or m.is_remote_frame or m.is_extended_id):
                 return Frame(m.arbitration_id, bytes(m.data), m.is_fd)
+
+    def discard(self) -> bool:
+        """Throws away frames that wait in the adapter. False if there is no way to do it, as with SocketCAN.
+
+        With the cable out nobody confirms a frame: the last targets wait, and an adapter sends them when it is back.
+        pcan: `CAN_Reset`, which clears both queues of the channel according to the header of the vendor. slcan: the
+        channel is closed and opened again. Neither has been tried on macOS.
+        """
+        try:
+            if isinstance(self.bus, can.interfaces.pcan.PcanBus):
+                if not self.bus.reset():
+                    raise TransportError(f"{self.name}: the adapter did not clear its queues")
+                return True
+            if isinstance(self.bus, can.interfaces.slcan.slcanBus):
+                self.bus.close()
+                self.bus.open()
+                return True
+            return isinstance(self.bus, can.interfaces.virtual.VirtualBus)  # has no queue for sending
+        except (can.CanError, OSError) as e:
+            raise TransportError(f"{self.name}: {e}") from e
 
     def close(self) -> None:
         """Shuts the bus down."""

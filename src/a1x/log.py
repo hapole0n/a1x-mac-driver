@@ -90,6 +90,10 @@ class ReplayTransport:
         self._next = next(self._frames, None)
         return frame
 
+    def discard(self) -> bool:
+        """Nothing can wait here."""
+        return True
+
     def close(self) -> None:
         """Nothing to close."""
 

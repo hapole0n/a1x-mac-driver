@@ -151,6 +151,11 @@ class Driver:
             raise StateError("the last angles do not agree or their frames have an unknown end: wait and look at them")
         self._forget_motion()
         self.gate.open(self.joints.position, recover=recover)
+        try:
+            self._discard()  # an old target that still waits in the adapter would leave before the new one
+        except TransportError as e:
+            self.gate.close()
+            raise StateError(f"old frames may still wait in the adapter, plug it in again: {e}") from e
         self.transport.read_only = False
         self._machine.to(State.ENABLED)
         if recover:
@@ -448,10 +453,18 @@ class Driver:
             self._quiet()
 
     def _quiet(self) -> None:
-        """Nothing is sent any more: closes the gate and makes the transport read-only."""
+        """Nothing is sent any more: closes the gate, makes the transport read-only, drops what waits in the adapter."""
         self.gate.close()
         self.transport.read_only = True
         self._forget_motion()
+        try:
+            self._discard()
+        except TransportError as e:
+            self._warn(f"frames may still wait in the adapter, unplug it before the cable is back: {e}")
+
+    def _discard(self) -> None:
+        if not self.transport.discard():
+            self._warn("this bus cannot drop waiting frames: after a pulled cable end the program before you plug in")
 
     def _warn(self, text: str) -> None:
         if text not in self.warnings:
