@@ -146,7 +146,15 @@ def cmd_move(args: argparse.Namespace) -> int:
         print("goal  ", "  ".join(f"J{i + 1} {a:.1f}" for i, a in enumerate(goal)))
         s.enable(i_understand_the_risk=True, recover=args.recover)
         print("ready" if args.auto else "hold the space bar to move, let go to stop, any other key ends")
-        while True:
+        if np.allclose(goal, now):  # J1+=0: only hold the pose, to see whether the arm takes setpoints
+            print("holding this pose for 10 s")
+            s.wait(
+                lambda: s.driver.state is not State.ENABLED or (bar is not None and not bar.held() and bar.quit), 10.0
+            )
+            ok = s.driver.state is State.ENABLED
+            print(table(s.driver))
+            args.goal = []
+        while args.goal:
             try:
                 ok = s.move(goal, (lambda: True) if bar is None else bar.held, args.speed)
             except GateError as e:
