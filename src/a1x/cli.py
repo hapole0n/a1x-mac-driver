@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import can
 import numpy as np
@@ -26,6 +27,9 @@ from a1x.report import pack
 from a1x.session import Session
 from a1x.state import State, StateError
 from a1x.transport import HELP, TransportError, open_transport
+
+if TYPE_CHECKING:
+    from a1x.keys import SpaceBar
 
 RISK = """This moves a real arm. It has no brakes, it falls when the power goes, and this driver has so far been tested
 only on the simulated arm. Read docs/FIRST_RUN.md, keep a hand on the power switch and add --i-understand-the-risk."""
@@ -133,52 +137,68 @@ def cmd_move(args: argparse.Namespace) -> int:
     if args.auto and args.bus != "sim":
         print("--auto works only with the simulated arm")
         return 2
-    if args.auto:
-        switch = nullcontext()
-    else:
-        from a1x.keys import SpaceBar
+    from a1x.keys import SpaceBar, soft_end
 
-        switch = SpaceBar()
     config = SafetyConfig(max_speed=args.speed)
-    ok = True
-    with Session(args.bus, config, folder(args)) as s, switch as bar:
-        now = s.listen(5.0)
-        goal = goals(args.goal, now)
-        print(table(s.driver))
-        print("goal  ", "  ".join(f"J{i + 1} {a:.1f}" for i, a in enumerate(goal)))
-        s.enable(i_understand_the_risk=True, recover=args.recover)
-        print("ready" if args.auto else "hold the space bar to move, let go to stop, any other key ends")
-        if np.allclose(goal, now):  # J1+=0: only hold the pose, to see whether the arm takes setpoints
-            print("holding this pose for 10 s")
-            s.wait(
-                lambda: s.driver.state is not State.ENABLED or (bar is not None and not bar.held() and bar.quit), 10.0
-            )
-            ok = s.driver.state is State.ENABLED
-            print(table(s.driver))
-            args.goal = []
-        hold = (lambda: True) if bar is None else bar.held
-
-        def again(action: Callable[[], bool]) -> bool:
-            """Until it is done: after the space bar was released the action waits for it and goes on."""
-            while True:
-                try:
-                    if action():
-                        return True
-                except GateError as e:
-                    print(f"refused: {e}")
-                    return False
-                if bar is None or bar.quit or s.driver.state is not State.ENABLED or not s.wait(bar.held, 60.0):
-                    return False
-
-        if args.goal:
-            ok = again(lambda: s.move(goal, hold, args.speed))
-        if ok and args.grip is not None:
-            print("the gripper moves, only while the space bar is held" if bar else "the gripper moves")
-            ok = again(lambda: s.grip(args.grip, hold))
-        s.wait(lambda: False, 0.3)
-        print(table(s.driver))
-    saved(args, s)
+    with soft_end(), nullcontext() if args.auto else SpaceBar() as bar:
+        session = Session(args.bus, config, folder(args))
+        try:
+            with session as s:
+                ok = perform(args, s, bar)
+        finally:
+            saved(args, session)
     return 0 if ok else 1
+
+
+def perform(args: argparse.Namespace, s: Session, bar: SpaceBar | None) -> bool:
+    """The move and the gripper of `a1x move`. True if everything was done."""
+    now = s.listen(5.0)
+    goal = goals(args.goal, now)
+    print(table(s.driver))
+    print("goal  ", "  ".join(f"J{i + 1} {a:.1f}" for i, a in enumerate(goal)))
+    s.enable(i_understand_the_risk=True, recover=args.recover, cancel=bar.ended if bar else None)
+    print("ready")
+    hold = bar.held if bar else lambda: True
+
+    def over() -> bool:
+        return s.driver.state is not State.ENABLED or (bar is not None and bar.ended())
+
+    def announce(what: str) -> bool:
+        """Says what comes next. Only a press after this line starts it: the space bar has to be up before."""
+        if bar is None:
+            print(what)
+            return True
+        if not s.wait(lambda: over() or bar.free(), 1.0):
+            print("let go of the space bar first")
+            s.wait(lambda: over() or bar.free(), 60.0)
+        if over() or not bar.free():
+            return False
+        print(f"{what}: hold the space bar to move, let go to stop, any other key ends")
+        return True
+
+    def again(action: Callable[[], bool]) -> bool:
+        """Until it is done: after the space bar was released the action waits for it and goes on."""
+        while True:
+            try:
+                if action():
+                    return True
+            except GateError as e:
+                print(f"refused: {e}")
+                return False
+            if bar is None or not s.wait(lambda: over() or bar.held(), 60.0) or over():
+                return False
+
+    if np.allclose(goal, now):  # J1+=0: only hold the pose, to see whether the arm takes setpoints
+        print("holding this pose for 10 s" + (", any key except the space bar ends" if bar else ""))
+        s.wait(over, 10.0)
+        ok = s.driver.state is State.ENABLED
+    else:
+        ok = announce("the arm moves") and again(lambda: s.move(goal, hold, args.speed))
+    if ok and args.grip is not None:
+        ok = announce("the gripper moves") and again(lambda: s.grip(args.grip, hold))
+    s.wait(lambda: False, 0.3)
+    print(table(s.driver))
+    return ok
 
 
 def cmd_sim(args: argparse.Namespace) -> int:
@@ -292,6 +312,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.run(args)
+    except KeyboardInterrupt:
+        print("a1x: ended from outside", file=sys.stderr)
+        return 130
     except (StateError, TransportError, GateError, ValueError, RuntimeError, OSError) as e:
         print(f"a1x: {e}", file=sys.stderr)
         return 1

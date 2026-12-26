@@ -59,7 +59,7 @@ class Session:
                 leaving = self.driver.state is State.ENABLED and self._thread.is_alive()
                 self.driver.disable()
             if leaving:
-                self.wait(lambda: self.driver.state is not State.ENABLED, 2.0)
+                self.wait(lambda: self.driver.state is not State.ENABLED, 3.0)
         finally:
             self._stop.set()
             self._thread.join(timeout=2.0)
@@ -126,15 +126,31 @@ class Session:
         with self._lock:
             return np.rad2deg(self.driver.joints.position)
 
-    def enable(self, *, i_understand_the_risk: bool = False, recover: bool = False) -> None:
-        """`Driver.enable`, then waits until the arm confirms that it takes setpoints."""
+    def enable(
+        self,
+        *,
+        i_understand_the_risk: bool = False,
+        recover: bool = False,
+        cancel: Callable[[], bool] | None = None,
+    ) -> None:
+        """`Driver.enable`, then waits until the arm confirms that it takes setpoints.
+
+        `cancel` is asked every 5 ms. When it is true, the driver goes quiet and this ends with an error.
+        """
         self.listen()
         self.wait(lambda: self.driver.steady, 0.5)  # if not, the driver says why it refuses
         with self._lock:
             self.driver.enable(i_understand_the_risk=i_understand_the_risk, recover=recover)
-        self.wait(lambda: self.driver.ready or self.driver.state is State.FAULT, 6.0)
+
+        def over() -> bool:
+            return self.driver.ready or self.driver.state is not State.ENABLED
+
+        self.wait(lambda: over() or (cancel is not None and cancel()), 6.0)
         if not self.driver.ready:
-            raise StateError(f"the arm is not ready: {self.driver.fault}")
+            with self._lock:
+                self.driver.disable()
+            self.wait(lambda: self.driver.state is not State.ENABLED, 3.0)
+            raise StateError(f"the arm is not ready: {self.driver.fault or 'stopped before it was enabled'}")
 
     def move(self, degrees: np.ndarray, hold: Callable[[], bool], speed: float | None = None) -> bool:
         """Moves to angles in degrees while `hold()` is true. True if the arm got there.
@@ -164,7 +180,9 @@ class Session:
         """Passes the switch on to the driver until `busy()` ends. False after a fault, a release of 2 s, a timeout."""
         begin, released = self._now, None
         while True:
+            asked = time.monotonic()
             held = hold()  # outside the lock: a slow answer must not stop the control loop
+            held = held and time.monotonic() - asked < self.driver.config.deadman_timeout  # and is too old to count
             with self._lock:
                 self._check_loop()
                 if self.driver.state is not State.ENABLED:

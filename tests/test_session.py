@@ -1,6 +1,7 @@
 """The session in real time: what happens to a program that waits when something ends."""
 
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -9,7 +10,7 @@ from a1x import protocol as p
 from a1x.limits import SafetyConfig
 from a1x.log import read
 from a1x.session import Session
-from a1x.state import Reason, State
+from a1x.state import Reason, State, StateError
 
 FAR = [40, 40, -60, 20, 0, 0]
 
@@ -126,3 +127,34 @@ def test_a_slow_answer_of_the_switch_does_not_stop_the_loop(arm):
     before = arm.steps
     arm._while_held(lambda: arm.steps < before + 60, hold)
     assert arm.driver.fault is None
+
+
+def test_a_switch_that_answers_late_does_not_move_the_arm(arm):
+    """`hold` says yes, but the question is 0.4 s old by then."""
+
+    def hold():
+        time.sleep(0.4)
+        return True
+
+    before = arm.simulated.q.copy()
+    assert result_of(lambda: arm.move(FAR, hold)) is False
+    assert np.rad2deg(np.abs(arm.simulated.q - before).max()) < 0.1
+
+
+def test_cancel_while_the_arm_is_being_woken():
+    """In every stage the program gets its error, the driver is quiet, and the motors are not left loose."""
+    for stage in ("wake", "hold", "clear"):
+        with Session("sim") as s:
+            s.listen()
+            s.simulated.release()
+            s.wait(lambda: False, 1.5)
+
+            def cancel(s=s, stage=stage):
+                return s.driver._recovery is not None and s.driver._recovery.stage == stage
+
+            with pytest.raises(StateError, match="stopped before"):
+                s.enable(i_understand_the_risk=True, recover=True, cancel=cancel)
+            assert s.driver.state is State.MONITORING
+            assert s.driver.transport.read_only
+            s.wait(lambda: False, 0.05)  # the last frame is still on its way
+            assert s.simulated.deaf is (stage != "clear")

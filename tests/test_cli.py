@@ -44,11 +44,11 @@ def test_move_record_report_replay(tmp_path, capsys):
     assert float(rows[-1].split(",")[1]) == pytest.approx(5.0, abs=0.3)
 
 
-def test_the_gripper_moves_only_with_the_space_bar(monkeypatch, capsys):
-    """The bar is held for the move and released for the gripper, then another key ends the program."""
+def test_the_gripper_needs_a_press_of_its_own(monkeypatch, capsys):
+    """The bar is still held when the move is done. It has to go up before the gripper is announced."""
 
     class Bar:
-        quit = False
+        quit = down = False
 
         def __enter__(self):
             return self
@@ -56,18 +56,30 @@ def test_the_gripper_moves_only_with_the_space_bar(monkeypatch, capsys):
         def __exit__(self, *_):
             pass
 
-        def held(self):
+        def heard(self):
             said.append(capsys.readouterr().out)
-            if "the gripper moves" not in "".join(said):
-                return True
-            self.quit = True
-            return False
+            return "".join(said)
+
+        def held(self):
+            if "the gripper moves" in self.heard():
+                self.quit = True
+                return False
+            self.down = True
+            return True
+
+        def free(self):
+            if self.down and "let go of the space bar first" in self.heard():
+                self.down = False
+            return not self.down
+
+        def ended(self):
+            return self.quit
 
     said = []
     monkeypatch.setattr("a1x.keys.SpaceBar", Bar)
     assert main(["move", "J1=2", "--speed", "0.5", "--grip", "0"]) == 1
     text = "".join(said) + capsys.readouterr().out
-    assert "only while the space bar is held" in text
+    assert text.index("the arm moves") < text.index("let go of the space bar first") < text.index("the gripper moves")
     before, after = (float(line.split()[1]) for line in text.splitlines() if line.startswith(" grip"))
     assert after == pytest.approx(before, abs=0.1)  # the noise is a few hundredths
 
